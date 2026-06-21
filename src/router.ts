@@ -32,6 +32,7 @@ import { log } from './log.js';
 import { resolveSession, writeSessionMessage, writeOutboundDirect } from './session-manager.js';
 import { wakeContainer } from './container-runner.js';
 import { getSession } from './db/sessions.js';
+import { logInboundMessage } from './conversation-log.js';
 import type { AgentGroup, MessagingGroup, MessagingGroupAgent } from './types.js';
 import type { InboundEvent } from './channels/adapter.js';
 
@@ -457,6 +458,10 @@ async function deliverToAgent(
     content: event.message.content,
     trigger: wake ? 1 : 0,
   });
+
+  if (event.message.kind === 'chat' && event.channelType !== 'agent') {
+    logInboundMessage(agentGroup.folder, event.message.content, event.message.timestamp);
+  }
 
   log.info('Message routed', {
     sessionId: session.id,

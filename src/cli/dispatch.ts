@@ -17,20 +17,24 @@ import { lookup } from './registry.js';
 export async function dispatch(req: RequestFrame, ctx: CallerContext): Promise<ResponseFrame> {
   let cmd = lookup(req.command);
 
-  // Fallback: if the full command isn't registered, trim the last
-  // dash-segment and treat it as the target ID. This lets clients join
-  // all positional args with dashes (e.g. `ncl groups get abc123`
-  // → command "groups-get-abc123" → trim → "groups-get" + id "abc123").
+  // Fallback: if the full command isn't registered, find the longest
+  // registered prefix and treat the remainder as the target ID. This lets
+  // clients join all positional args with dashes (e.g. `ncl groups get abc123`
+  // → command "groups-get-abc123" → "groups-get" + id "abc123"), and handles
+  // IDs that themselves contain hyphens (e.g. approval IDs like
+  // "appr-1781103363599-2yedlp").
   if (!cmd) {
-    const idx = req.command.lastIndexOf('-');
-    if (idx > 0) {
+    let idx = req.command.lastIndexOf('-');
+    while (idx > 0) {
       const shortened = req.command.slice(0, idx);
       const tail = req.command.slice(idx + 1);
       const fallback = lookup(shortened);
       if (fallback) {
         cmd = fallback;
         req = { ...req, command: shortened, args: { ...req.args, id: req.args.id ?? tail } };
+        break;
       }
+      idx = req.command.lastIndexOf('-', idx - 1);
     }
   }
 

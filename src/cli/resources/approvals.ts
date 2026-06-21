@@ -1,3 +1,4 @@
+import { handleApprovalsResponse } from '../../modules/approvals/response-handler.js';
 import { registerResource } from '../crud.js';
 
 registerResource({
@@ -50,4 +51,44 @@ registerResource({
     { name: 'options_json', type: 'json', description: 'Card button options as JSON array.' },
   ],
   operations: { list: 'open', get: 'open' },
+  customOperations: {
+    approve: {
+      access: 'open',
+      description: 'Approve a pending approval by ID. Executes the underlying action immediately.',
+      args: [{ name: 'id', type: 'string', required: true, description: 'Approval ID to approve.' }],
+      handler: async (args) => {
+        const id = args.id as string;
+        if (!id) throw new Error('--id is required');
+        const handled = await handleApprovalsResponse({
+          questionId: id,
+          value: 'approve',
+          userId: null,
+          channelType: 'cli',
+          platformId: 'local',
+          threadId: null,
+        });
+        if (!handled) throw new Error(`approval not found: ${id}`);
+        return { approved: id };
+      },
+    },
+    reject: {
+      access: 'open',
+      description: 'Reject a pending approval by ID.',
+      args: [{ name: 'id', type: 'string', required: true, description: 'Approval ID to reject.' }],
+      handler: async (args) => {
+        const id = args.id as string;
+        if (!id) throw new Error('--id is required');
+        const handled = await handleApprovalsResponse({
+          questionId: id,
+          value: 'reject',
+          userId: null,
+          channelType: 'cli',
+          platformId: 'local',
+          threadId: null,
+        });
+        if (!handled) throw new Error(`approval not found: ${id}`);
+        return { rejected: id };
+      },
+    },
+  },
 });
