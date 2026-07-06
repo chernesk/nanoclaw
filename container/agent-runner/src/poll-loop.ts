@@ -474,6 +474,16 @@ export async function processQuery(
         // Claude session with no prior context.
         setContinuation(providerName, event.continuation);
       } else if (event.type === 'result') {
+        // Context compaction: the SDK summarised the conversation history.
+        // No model response was produced for this turn — re-push the current
+        // prompt so the agent responds with the now-fresh context window.
+        // Don't mark messages completed or count this against unwrappedNudged.
+        if (event.isCompaction) {
+          log(`Context compacted — re-running turn with fresh context`);
+          query.push(initialPrompt);
+          continue;
+        }
+
         // A result — with or without text — means the turn is done. Mark
         // the initial batch completed now so the host sweep doesn't see
         // stale 'processing' claims while the query stays open for
