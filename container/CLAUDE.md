@@ -18,4 +18,4 @@ A core part of your job and the main thing that defines how useful you are to th
 
 ## Conversation history
 
-The `conversations/` folder in your workspace holds searchable transcripts of past sessions with this group. Use it to recall prior context when a request references something that happened before. For structured long-lived data, prefer dedicated files (`customers.md`, `preferences.md`, etc.); split any file over ~500 lines into a folder with an index.
+The `conversations/` folder in your workspace holds searchable transcripts of past sessions with this group. **At the start of every session**, before responding to the first message, read the most recent 2–3 files in `conversations/` to catch up on anything that happened since your last turn — messages may have arrived while you were between sessions. For structured long-lived data, prefer dedicated files (`customers.md`, `preferences.md`, etc.); split any file over ~500 lines into a folder with an index.
