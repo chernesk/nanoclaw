@@ -22,6 +22,7 @@
  * if either module becomes genuinely optional (see REFACTOR_PLAN open q #3).
  */
 import { normalizeOptions, type RawOption } from '../../channels/ask-question.js';
+import { getChannelAdapter } from '../../channels/channel-registry.js';
 import { getMessagingGroup } from '../../db/messaging-groups.js';
 import { createPendingApproval, getSession } from '../../db/sessions.js';
 import { getDeliveryAdapter } from '../../delivery.js';
@@ -140,21 +141,37 @@ export function pickApprover(agentGroupId: string | null): string[] {
  * Walk the approver list and return the first (approverId, messagingGroup)
  * pair we can actually deliver to. Returns null if nobody is reachable.
  *
- * Tie-break: prefer approvers reachable on the same channel kind as the
- * origin; else first in list. Resolution uses ensureUserDm, which may
- * trigger a platform openDM call on cache miss.
+ * Preference order:
+ *   1. Same channel as origin AND supports interactive cards (openDM present)
+ *   2. Any channel that supports interactive cards (openDM present)
+ *   3. Fallback: any reachable channel (for installs with no interactive-capable channel)
+ *
+ * "Supports interactive cards" is proxied by whether the adapter implements
+ * openDM — native adapters (Signal) don't, Chat SDK adapters (Discord, Slack,
+ * Telegram) do. This ensures Approve/Reject buttons are actually clickable.
  */
 export async function pickApprovalDelivery(
   approvers: string[],
   originChannelType: string,
 ): Promise<{ userId: string; messagingGroup: MessagingGroup } | null> {
+  const supportsInteractive = (userId: string): boolean => !!getChannelAdapter(channelTypeOf(userId))?.openDM;
+
+  // Pass 1: same channel as origin, interactive capable
   if (originChannelType) {
     for (const userId of approvers) {
       if (channelTypeOf(userId) !== originChannelType) continue;
+      if (!supportsInteractive(userId)) continue;
       const mg = await ensureUserDm(userId);
       if (mg) return { userId, messagingGroup: mg };
     }
   }
+  // Pass 2: any interactive-capable channel
+  for (const userId of approvers) {
+    if (!supportsInteractive(userId)) continue;
+    const mg = await ensureUserDm(userId);
+    if (mg) return { userId, messagingGroup: mg };
+  }
+  // Pass 3: fallback — any reachable channel (no interactive support available)
   for (const userId of approvers) {
     const mg = await ensureUserDm(userId);
     if (mg) return { userId, messagingGroup: mg };
