@@ -11,3 +11,4 @@ import './signal.js';
 import './signal2.js';
 import './discord.js';
 import './telegram.js';
+import './resend.js';
