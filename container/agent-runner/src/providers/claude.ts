@@ -1,3 +1,6 @@
+// @nanoclaw-hosthooks:claude-import:begin
+import { runProviderMessageObservers, runProviderQueryOptionsContributors } from '../hosthooks.js';
+// @nanoclaw-hosthooks:claude-import:end
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -545,6 +548,9 @@ export class ClaudeProvider implements AgentProvider {
         model: this.model,
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         effort: this.effort as any,
+// @nanoclaw-hosthooks:claude-query-options:begin
+        ...runProviderQueryOptionsContributors({ provider: 'claude' }),
+// @nanoclaw-hosthooks:claude-query-options:end
         permissionMode: 'bypassPermissions',
         allowDangerouslySkipPermissions: true,
         settingSources: ['project', 'user', 'local'],
@@ -568,6 +574,9 @@ export class ClaudeProvider implements AgentProvider {
 
         // Yield activity for every SDK event so the poll loop knows the agent is working
         yield { type: 'activity' };
+// @nanoclaw-hosthooks:claude-observer:begin
+        runProviderMessageObservers(message, { provider: 'claude' });
+// @nanoclaw-hosthooks:claude-observer:end
 
         if (message.type === 'system' && message.subtype === 'init') {
           yield { type: 'init', continuation: message.session_id };

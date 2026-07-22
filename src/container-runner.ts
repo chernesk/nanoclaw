@@ -3,6 +3,9 @@
  * Spawns agent containers with session folder + agent group folder mounts.
  * The container runs the v2 agent-runner which polls the session DB.
  */
+// @nanoclaw-hosthooks:container-import:begin
+import { runContainerEnvContributors } from './hosthooks.js';
+// @nanoclaw-hosthooks:container-import:end
 import { ChildProcess, exec, spawn } from 'child_process';
 import fs from 'fs';
 import path from 'path';
@@ -452,6 +455,17 @@ async function buildContainerArgs(
   // Environment — only vars read by code we don't own.
   // Everything NanoClaw-specific is in container.json (read by runner at startup).
   args.push('-e', `TZ=${TIMEZONE}`);
+// @nanoclaw-hosthooks:container-env:begin
+  // providerContribution is the buildContainerArgs parameter already in
+  // scope at the TZ anchor in stock NanoClaw (upstream/main).
+  const hosthookEnv = runContainerEnvContributors([
+    'TZ',
+    ...Object.keys(providerContribution.env ?? {}),
+  ]);
+  for (const [key, value] of Object.entries(hosthookEnv)) {
+    args.push('-e', `${key}=${value}`);
+  }
+// @nanoclaw-hosthooks:container-env:end
 
   // Provider-contributed env vars (e.g. XDG_DATA_HOME, OPENCODE_*, NO_PROXY).
   if (providerContribution.env) {

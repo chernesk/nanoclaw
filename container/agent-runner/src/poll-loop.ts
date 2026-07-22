@@ -1,3 +1,6 @@
+// @nanoclaw-hosthooks:poll-import:begin
+import { runInboundBatchObservers } from './hosthooks.js';
+// @nanoclaw-hosthooks:poll-import:end
 import { findByName, getAllDestinations, type DestinationEntry } from './destinations.js';
 import {
   getPendingMessages,
@@ -127,6 +130,11 @@ export async function runPollLoop(config: PollLoopConfig): Promise<void> {
     if (config.signal?.aborted) return;
     // Skip system messages — they're responses for MCP tools (e.g., ask_user_question)
     const messages = getPendingMessages(isFirstPoll).filter((m) => m.kind !== 'system');
+// @nanoclaw-hosthooks:poll-observer:begin
+    if (messages.length > 0) {
+      runInboundBatchObservers(messages);
+    }
+// @nanoclaw-hosthooks:poll-observer:end
     isFirstPoll = false;
     pollCount++;
 

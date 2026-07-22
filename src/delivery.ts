@@ -7,6 +7,9 @@
  *   - Tracks delivery in inbound.db's `delivered` table (host-owned)
  *   - Never writes to outbound.db — preserves single-writer-per-file invariant
  */
+// @nanoclaw-hosthooks:delivery-import:begin
+import { runOutboundContentTransforms } from './hosthooks.js';
+// @nanoclaw-hosthooks:delivery-import:end
 import type Database from 'better-sqlite3';
 
 import {
@@ -399,12 +402,21 @@ async function deliverMessage(
       ? readOutboxFiles(session.agent_group_id, session.id, msg.id, content.files as string[])
       : undefined;
 
+// @nanoclaw-hosthooks:delivery-transform:begin
+  const deliverContent = runOutboundContentTransforms({
+    content: msg.content,
+    message: msg,
+    session,
+    agentGroup: getAgentGroup(session.agent_group_id),
+    parsed: content,
+  });
+// @nanoclaw-hosthooks:delivery-transform:end
   const platformMsgId = await deliveryAdapter.deliver(
     msg.channel_type,
     msg.platform_id,
     msg.thread_id,
     msg.kind,
-    msg.content,
+    deliverContent,
     files,
     deliverInstance,
   );

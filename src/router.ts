@@ -17,6 +17,9 @@
  * drops (no agent wired, no trigger match); the access gate writes rows
  * for policy refusals.
  */
+// @nanoclaw-hosthooks:router-import:begin
+import { runDeliveryPolicies } from './hosthooks.js';
+// @nanoclaw-hosthooks:router-import:end
 import { getChannelAdapter, getChannelDefaults } from './channels/channel-registry.js';
 import { resolveThreadPolicy, resolveUnknownSenderPolicy } from './channels/channel-defaults.js';
 import { gateCommand } from './command-gate.js';
@@ -330,13 +333,39 @@ export async function routeInbound(event: InboundEvent): Promise<void> {
     );
     const effectiveThreadId = threadsEnabled ? event.threadId : null;
 
-    const engages = evaluateEngage(agent, messageText, isMention, mg, effectiveThreadId);
+// @nanoclaw-hosthooks:router-policy:begin
+    const defaultEngages = evaluateEngage(agent, messageText, isMention, mg, effectiveThreadId);
+    const hosthooksPolicy = runDeliveryPolicies({
+      event,
+      parsed,
+      agent,
+      agentGroup,
+      messagingGroup: mg,
+      messageText,
+      isMention,
+      effectiveThreadId,
+      defaultEngages,
+    });
+    const engages = hosthooksPolicy.engages;
+// @nanoclaw-hosthooks:router-policy:end
 
     const accessOk = engages && (!accessGate || accessGate(event, userId, mg, agent.agent_group_id).allowed);
     const scopeOk = engages && (!senderScopeGate || senderScopeGate(event, userId, mg, agent).allowed);
 
     if (engages && accessOk && scopeOk) {
-      await deliverToAgent(agent, agentGroup, mg, event, userId, threadsEnabled, effectiveThreadId, true);
+// @nanoclaw-hosthooks:router-engaged-delivery:begin
+      await deliverToAgent(
+        agent,
+        agentGroup,
+        mg,
+        event,
+        userId,
+        threadsEnabled,
+        effectiveThreadId,
+        hosthooksPolicy.wake,
+        hosthooksPolicy.skipCommandGate,
+      );
+// @nanoclaw-hosthooks:router-engaged-delivery:end
       engagedCount++;
 
       // Mention-sticky: ask the adapter to subscribe the thread so the
@@ -368,7 +397,19 @@ export async function routeInbound(event: InboundEvent): Promise<void> {
       // message (which also stages their attachments to disk via
       // writeSessionMessage → extractAttachmentFiles) is exactly what the
       // gate is meant to prevent.
-      await deliverToAgent(agent, agentGroup, mg, event, userId, threadsEnabled, effectiveThreadId, false);
+// @nanoclaw-hosthooks:router-accumulate-delivery:begin
+      await deliverToAgent(
+        agent,
+        agentGroup,
+        mg,
+        event,
+        userId,
+        threadsEnabled,
+        effectiveThreadId,
+        false,
+        hosthooksPolicy.skipCommandGate,
+      );
+// @nanoclaw-hosthooks:router-accumulate-delivery:end
       accumulatedCount++;
     } else {
       log.debug('Message not engaged for agent (drop policy)', {
@@ -455,7 +496,10 @@ async function deliverToAgent(
   userId: string | null,
   threadsEnabled: boolean,
   effectiveThreadId: string | null,
+// @nanoclaw-hosthooks:router-delivery-signature:begin
   wake: boolean,
+  skipCommandGate = false,
+// @nanoclaw-hosthooks:router-delivery-signature:end
 ): Promise<void> {
   // Apply the resolved thread policy (wiring override AND channel declaration
   // AND adapter capability — resolveThreadPolicy at fanout): thread-enabled
@@ -485,7 +529,9 @@ async function deliverToAgent(
   // Command gate: classify slash commands before they reach the container.
   // Filtered commands are dropped silently. Denied admin commands get a
   // permission-denied response written directly to messages_out.
-  if (event.message.kind === 'chat' || event.message.kind === 'chat-sdk') {
+// @nanoclaw-hosthooks:router-command-gate:begin
+  if (!skipCommandGate && (event.message.kind === 'chat' || event.message.kind === 'chat-sdk')) {
+// @nanoclaw-hosthooks:router-command-gate:end
     const gate = gateCommand(event.message.content, userId, agent.agent_group_id);
     if (gate.action === 'filter') {
       log.debug('Filtered command dropped by gate', { agentGroupId: agent.agent_group_id });
