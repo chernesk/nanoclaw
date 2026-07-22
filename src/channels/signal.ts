@@ -13,7 +13,7 @@ import { createConnection, type Socket } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { ChannelAdapter, ChannelSetup, InboundMessage, OutboundMessage } from './adapter.js';
+import type { ChannelAdapter, ChannelDefaults, ChannelSetup, InboundMessage, OutboundMessage } from './adapter.js';
 import { registerChannelAdapter } from './channel-registry.js';
 import { readEnvFile } from '../env.js';
 import { log } from '../log.js';
@@ -33,6 +33,9 @@ function spawnSignalDaemon(cliPath: string, account: string, host: string, port:
   if (account) args.push('-a', account);
   args.push('daemon', '--tcp', `${host}:${port}`, '--no-receive-stdout');
   args.push('--receive-mode', 'on-start');
+  // Send read receipts (in addition to signal-cli's default delivery receipts)
+  // so senders see their messages marked read once the daemon receives them.
+  args.push('--send-read-receipts');
 
   const child = spawn(cliPath, args, { stdio: ['ignore', 'pipe', 'pipe'] });
   let exited = false;
@@ -288,7 +291,7 @@ interface SignalQuote {
   text?: string;
 }
 
-interface SignalMention {
+export interface SignalMention {
   start?: number;
   length?: number;
   uuid?: string;
@@ -349,6 +352,23 @@ function resolveMentions(text: string, mentions?: SignalMention[]): string {
   }
   result += text.slice(cursor);
   return result;
+}
+
+/**
+ * Platform mention signal for the router: DMs always engage (isMention=true);
+ * a group message counts as a mention only when the linked account itself is
+ * tagged. Returns undefined (not false) otherwise — the router treats
+ * undefined as "no platform signal" (see InboundMessage.isMention in
+ * adapter.ts). Matches both `number` and `uuid` against the configured
+ * account so either identifier shape works.
+ */
+export function computeSignalIsMention(
+  account: string,
+  isGroup: boolean,
+  mentions?: SignalMention[],
+): true | undefined {
+  if (!isGroup) return true;
+  return mentions?.some((m) => m.number === account || m.uuid === account) ? true : undefined;
 }
 
 /**
@@ -537,16 +557,15 @@ export function createSignalAdapter(config: {
   function handleNotification(method: string, params: unknown): void {
     if (method === 'receive') {
       const envelope = (params as any)?.envelope;
-      const receivedOn = (params as any)?.account as string | undefined;
       if (envelope) {
-        handleEnvelope(envelope, receivedOn).catch((err) => {
+        handleEnvelope(envelope).catch((err) => {
           log.error('Signal: error handling envelope', { err });
         });
       }
     }
   }
 
-  async function handleEnvelope(envelope: SignalEnvelope, receivedOn?: string): Promise<void> {
+  async function handleEnvelope(envelope: SignalEnvelope): Promise<void> {
     if (!setup) return;
 
     // Sync messages (sent from another device)
@@ -574,6 +593,9 @@ export function createSignalAdapter(config: {
             isFromMe: true,
             ...(syncSent.quote ? quoteToContent(syncSent.quote) : {}),
           },
+          // Note-to-self is a DM with ourselves: same DM→mention rule.
+          isMention: true,
+          isGroup: false,
           timestamp,
         };
         await setup.onInbound(platformId, null, msg);
@@ -591,12 +613,11 @@ export function createSignalAdapter(config: {
 
     const audioAttachment = dataMessage.attachments?.find((a) => a.contentType?.startsWith('audio/') && a.id);
     const imageAttachments = dataMessage.attachments?.filter((a) => a.contentType?.startsWith('image/') && a.id) ?? [];
-    const pdfAttachments = dataMessage.attachments?.filter((a) => a.contentType === 'application/pdf' && a.id) ?? [];
     const hasVoice = !text && !!audioAttachment;
 
-    if (!text && !hasVoice && imageAttachments.length === 0 && pdfAttachments.length === 0) return;
+    if (!text && !hasVoice && imageAttachments.length === 0) return;
 
-    const sender = (envelope.sourceUuid ?? envelope.sourceNumber ?? envelope.source ?? '').trim();
+    const sender = (envelope.sourceNumber ?? envelope.sourceUuid ?? envelope.source ?? '').trim();
     if (!sender) return;
 
     const senderName = (envelope.sourceName?.trim() || sender).trim();
@@ -608,10 +629,7 @@ export function createSignalAdapter(config: {
     const groupId = dataMessage.groupV2?.id ?? groupInfo?.groupId;
     const isGroup = Boolean(groupId);
 
-    // const platformId = isGroup ? `group:${groupId}` : sender;
-
-    const basePlatformId = isGroup ? `group:${groupId}` : sender;
-    const platformId = receivedOn && receivedOn !== config.account ? `ember:${basePlatformId}` : basePlatformId;
+    const platformId = isGroup ? `group:${groupId}` : sender;
 
     if (text && echoCache.isEcho(platformId, text)) {
       log.debug('Signal: skipping echo', { platformId });
@@ -652,54 +670,17 @@ export function createSignalAdapter(config: {
       }
     }
 
-    // Image and PDF attachments — read each file and inline as base64 in
-    // the structured `attachments` array. The host's
-    // session-manager.extractAttachmentFiles writes the base64 to
-    // <sessionDir>/inbox/<msgId>/<filename> (which is /workspace/inbox/...
-    // inside the container) and rewrites the entry as `localPath`. The
-    // container formatter then renders `[image|document: <name> — saved
-    // to /workspace/inbox/.../...]` so the agent can Read it.
-    //
-    // Earlier versions pushed `{ path: <host-path>, ... }` instead, but the
-    // signal-cli attachments directory is not mounted into the container,
-    // so the agent received a path that didn't resolve.
-    const attachmentRefs: Array<{
-      data: string;
-      name: string;
-      type: string;
-      contentType: string;
-      size: number;
-    }> = [];
-    const inlineAttachment = (
-      att: { id?: string; contentType?: string; filename?: string },
-      kind: 'image' | 'document',
-      defaultContentType: string,
-    ) => {
-      const attachPath = join(config.signalDataDir, 'attachments', att.id!);
-      if (!existsSync(attachPath)) {
-        log.warn(`Signal: ${kind} attachment file not found`, { id: att.id, path: attachPath });
-        return;
-      }
-      try {
-        const buf = readFileSync(attachPath);
-        const ct = att.contentType || defaultContentType;
-        // Prefer the original filename when signal-cli supplies one (common
-        // for documents); otherwise synthesize <id>.<ext-from-contentType>.
-        const ext = (ct.split('/')[1] ?? 'bin').replace(/[^a-zA-Z0-9]/g, '') || 'bin';
-        const name = att.filename || `${att.id}.${ext}`;
-        attachmentRefs.push({
-          data: buf.toString('base64'),
-          name,
-          type: kind,
-          contentType: ct,
-          size: buf.length,
-        });
-      } catch (err) {
-        log.warn(`Signal: failed to read ${kind} attachment`, { id: att.id, err });
-      }
-    };
-    for (const img of imageAttachments) inlineAttachment(img, 'image', 'image/jpeg');
-    for (const pdf of pdfAttachments) inlineAttachment(pdf, 'document', 'application/pdf');
+    // Image attachments — emit `[Image: <path>]` lines so the agent's Read
+    // tool can pick them up, and surface the structured `attachments` array
+    // for consumers that prefer that shape. Without this, vision-capable
+    // models never see images sent over Signal.
+    const attachmentRefs: Array<{ path: string; contentType: string }> = [];
+    for (const img of imageAttachments) {
+      const imagePath = join(config.signalDataDir, 'attachments', img.id!);
+      const imageLine = `[Image: ${imagePath}]`;
+      content = content ? `${content}\n${imageLine}` : imageLine;
+      attachmentRefs.push({ path: imagePath, contentType: img.contentType || 'image/jpeg' });
+    }
 
     const msg: InboundMessage = {
       id: String(dataMessage.timestamp ?? Date.now()),
@@ -712,6 +693,8 @@ export function createSignalAdapter(config: {
         ...(attachmentRefs.length > 0 ? { attachments: attachmentRefs } : {}),
         ...(dataMessage.quote ? quoteToContent(dataMessage.quote) : {}),
       },
+      isMention: computeSignalIsMention(config.account, isGroup, dataMessage.mentions),
+      isGroup,
       timestamp,
     };
     await setup.onInbound(platformId, null, msg);
@@ -851,6 +834,7 @@ export function createSignalAdapter(config: {
     name: 'signal',
     channelType: 'signal',
     supportsThreads: false,
+    defaults: SIGNAL_DEFAULTS,
 
     async setup(cfg: ChannelSetup): Promise<void> {
       setup = cfg;
@@ -907,13 +891,6 @@ export function createSignalAdapter(config: {
         });
       } catch {
         log.debug('Signal: could not enable typing indicators');
-      }
-
-      try {
-        await tcp.rpc('subscribeReceive', { account: config.account });
-        log.debug('Signal: subscribeReceive registered');
-      } catch {
-        log.warn('Signal: subscribeReceive failed — inbound messages may not arrive');
       }
 
       connected = true;
@@ -983,6 +960,20 @@ export function createSignalAdapter(config: {
 const DEFAULT_TCP_HOST = '127.0.0.1';
 const DEFAULT_TCP_PORT = 7583;
 
+/**
+ * Linked personal account, so auto-create is 'strict'. The adapter emits
+ * top-level isGroup and isMention (DM→true; group→dataMessage.mentions
+ * matched against config.account via computeSignalIsMention), so platform
+ * mention wirings can fire. Group default is 'mention', never 'mention-sticky':
+ * Signal is non-threaded and sessions are never deleted, so sticky in the
+ * single shared session would mean engaged-forever.
+ */
+const SIGNAL_DEFAULTS: ChannelDefaults = {
+  dm: { engageMode: 'pattern', engagePattern: '.', threads: false, unknownSenderPolicy: 'strict' },
+  group: { engageMode: 'mention', threads: false, unknownSenderPolicy: 'strict' },
+  mentions: 'platform',
+};
+
 registerChannelAdapter('signal', {
   factory: () => {
     const envVars = readEnvFile([
@@ -1029,4 +1020,5 @@ registerChannelAdapter('signal', {
       signalDataDir,
     });
   },
+  defaults: SIGNAL_DEFAULTS,
 });
