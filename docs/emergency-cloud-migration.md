@@ -22,6 +22,7 @@ bash scripts/backup-for-migration.sh
 ```
 
 Transfer to the VM:
+
 ```bash
 scp ~/nanoclaw-migration-*.tar.gz user@<vm-ip>:~
 ```
@@ -30,7 +31,7 @@ scp ~/nanoclaw-migration-*.tar.gz user@<vm-ip>:~
 
 ## 2. Provision the VM
 
-- **Ubuntu 24.04**, 4 GB RAM, 40 GB disk minimum (Hetzner CX22 or DigitalOcean Basic)
+- **Ubuntu 24.04**, 4 GB RAM, 40 GB disk minimum ( or DigitalOcean Basic)
 - Open inbound: SSH (22), any webhook ports your channels need
 
 ```bash
@@ -157,12 +158,12 @@ If registration breaks: on the VM, stop the service, delete `data/v2-sessions/` 
 
 ## Key credentials checklist
 
-| Credential | Where | Action needed on new host |
-|---|---|---|
-| Anthropic API key | `.env` / OneCLI vault | Restore `.env`; reconfigure OneCLI |
-| Telegram bot token | `.env` | None — token is portable |
-| Discord bot token | `.env` | None — token is portable |
-| Resend API key | `.env` | None — key is portable |
-| Signal registration | `data/v2-sessions/` | Included in backup; don't run two instances |
-| Google Sheets OAuth | OneCLI vault | Re-authorize via OneCLI web UI on new host |
-| OneCLI vault secrets | OneCLI export | Export from old host, import on new host |
+| Credential           | Where                 | Action needed on new host                   |
+| -------------------- | --------------------- | ------------------------------------------- |
+| Anthropic API key    | `.env` / OneCLI vault | Restore `.env`; reconfigure OneCLI          |
+| Telegram bot token   | `.env`                | None — token is portable                    |
+| Discord bot token    | `.env`                | None — token is portable                    |
+| Resend API key       | `.env`                | None — key is portable                      |
+| Signal registration  | `data/v2-sessions/`   | Included in backup; don't run two instances |
+| Google Sheets OAuth  | OneCLI vault          | Re-authorize via OneCLI web UI on new host  |
+| OneCLI vault secrets | OneCLI export         | Export from old host, import on new host    |
