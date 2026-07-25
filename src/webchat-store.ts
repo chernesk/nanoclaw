@@ -375,8 +375,7 @@ export function appendMessageWithAttachmentMeta(
     db.close();
   }
 
-  const apiAttachments =
-    storedAttachments.length > 0 ? storedToApiAttachments(msg.id, storedAttachments) : undefined;
+  const apiAttachments = storedAttachments.length > 0 ? storedToApiAttachments(msg.id, storedAttachments) : undefined;
 
   return {
     ...msg,
@@ -992,15 +991,13 @@ export interface StoredActivityEvent {
   agentFolder?: string;
 }
 
-function pruneActivityTurns(
-  db: ReturnType<typeof openDb>,
-  platformId: string,
-  threadId: string,
-): void {
+function pruneActivityTurns(db: ReturnType<typeof openDb>, platformId: string, threadId: string): void {
   const cutoff = new Date(Date.now() - ACTIVITY_REPLAY_MAX_AGE_MS).toISOString();
-  db.prepare(
-    `DELETE FROM web_activity WHERE platform_id = ? AND thread_id = ? AND timestamp < ?`,
-  ).run(platformId, threadId, cutoff);
+  db.prepare(`DELETE FROM web_activity WHERE platform_id = ? AND thread_id = ? AND timestamp < ?`).run(
+    platformId,
+    threadId,
+    cutoff,
+  );
 
   // Evict oldest turns beyond the cap in one statement (latest N by MAX(id)).
   db.prepare(
@@ -1016,11 +1013,7 @@ function pruneActivityTurns(
   ).run(platformId, threadId, platformId, threadId, MAX_ACTIVITY_TURNS);
 }
 
-export function appendActivityEvent(
-  platformId: string,
-  threadId: string,
-  event: StoredActivityEvent,
-): void {
+export function appendActivityEvent(platformId: string, threadId: string, event: StoredActivityEvent): void {
   const db = openDb();
   try {
     db.prepare(
@@ -1047,11 +1040,7 @@ export function appendActivityEvent(
   }
 }
 
-export function getActivityEvents(
-  platformId: string,
-  threadId: string,
-  limit = 200,
-): StoredActivityEvent[] {
+export function getActivityEvents(platformId: string, threadId: string, limit = 200): StoredActivityEvent[] {
   const db = openDb();
   try {
     const cutoff = new Date(Date.now() - ACTIVITY_REPLAY_MAX_AGE_MS).toISOString();
@@ -1082,14 +1071,13 @@ export function clearActivityTurn(platformId: string, threadId: string, turnId?:
   const db = openDb();
   try {
     if (turnId) {
-      db.prepare(
-        `DELETE FROM web_activity WHERE platform_id = ? AND thread_id = ? AND turn_id = ?`,
-      ).run(platformId, threadId, turnId);
-    } else {
-      db.prepare(`DELETE FROM web_activity WHERE platform_id = ? AND thread_id = ?`).run(
+      db.prepare(`DELETE FROM web_activity WHERE platform_id = ? AND thread_id = ? AND turn_id = ?`).run(
         platformId,
         threadId,
+        turnId,
       );
+    } else {
+      db.prepare(`DELETE FROM web_activity WHERE platform_id = ? AND thread_id = ?`).run(platformId, threadId);
     }
   } finally {
     db.close();

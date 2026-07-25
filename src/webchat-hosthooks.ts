@@ -10,9 +10,7 @@ import { isWebchatContextOnly, resolveWebchatReceiver } from './webchat-routing.
 type UnknownRecord = Record<string, unknown>;
 
 function asRecord(value: unknown): UnknownRecord | null {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? (value as UnknownRecord)
-    : null;
+  return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as UnknownRecord) : null;
 }
 
 function nonEmptyString(value: unknown): string | null {
@@ -70,10 +68,7 @@ export function registerWebchatHosthooks(): void {
       const senderName = existingName ?? nonEmptyString(group?.name);
       const senderFolder = existingFolder ?? nonEmptyString(group?.folder);
       if (!senderName || !senderFolder) {
-        const agentGroupId =
-          nonEmptyString(asRecord(session)?.agent_group_id) ??
-          nonEmptyString(group?.id) ??
-          null;
+        const agentGroupId = nonEmptyString(asRecord(session)?.agent_group_id) ?? nonEmptyString(group?.id) ?? null;
         log.warn('webchat: agentGroup missing name/folder, skipping sender attribution', {
           agentGroupId,
           hasName: Boolean(nonEmptyString(group?.name)),

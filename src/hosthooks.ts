@@ -35,9 +35,7 @@ export interface DeliveryPolicyContext {
   current: Readonly<DeliveryPolicyState>;
 }
 
-export type DeliveryPolicy = (
-  context: DeliveryPolicyContext,
-) => DeliveryPolicyResult | null | undefined;
+export type DeliveryPolicy = (context: DeliveryPolicyContext) => DeliveryPolicyResult | null | undefined;
 
 export interface OutboundContentTransformContext {
   content: string;
@@ -47,14 +45,9 @@ export interface OutboundContentTransformContext {
   parsed: unknown;
 }
 
-export type OutboundContentTransform = (
-  context: OutboundContentTransformContext,
-) => string | null | undefined;
+export type OutboundContentTransform = (context: OutboundContentTransformContext) => string | null | undefined;
 
-export type ContainerEnvContributor = () =>
-  | Record<string, string | undefined>
-  | null
-  | undefined;
+export type ContainerEnvContributor = () => Record<string, string | undefined> | null | undefined;
 
 interface NamedRegistration<T> {
   name: string;
@@ -77,29 +70,21 @@ export function registerDeliveryPolicy(name: string, policy: DeliveryPolicy): ()
   return () => removeRegistration(deliveryPolicies, registration);
 }
 
-export function registerOutboundContentTransform(
-  name: string,
-  transform: OutboundContentTransform,
-): () => void {
+export function registerOutboundContentTransform(name: string, transform: OutboundContentTransform): () => void {
   assertRegistration(name, transform);
   const registration = { name: name.trim(), callback: transform };
   outboundTransforms.push(registration);
   return () => removeRegistration(outboundTransforms, registration);
 }
 
-export function registerContainerEnvContributor(
-  name: string,
-  contributor: ContainerEnvContributor,
-): () => void {
+export function registerContainerEnvContributor(name: string, contributor: ContainerEnvContributor): () => void {
   assertRegistration(name, contributor);
   const registration = { name: name.trim(), callback: contributor };
   containerEnvContributors.push(registration);
   return () => removeRegistration(containerEnvContributors, registration);
 }
 
-export function runDeliveryPolicies(
-  context: Omit<DeliveryPolicyContext, 'current'>,
-): DeliveryPolicyState {
+export function runDeliveryPolicies(context: Omit<DeliveryPolicyContext, 'current'>): DeliveryPolicyState {
   let current: DeliveryPolicyState = {
     engages: context.defaultEngages,
     wake: true,
@@ -134,9 +119,7 @@ export function runDeliveryPolicies(
   return current;
 }
 
-export function runOutboundContentTransforms(
-  context: OutboundContentTransformContext,
-): string {
+export function runOutboundContentTransforms(context: OutboundContentTransformContext): string {
   let content = context.content;
   for (const registration of outboundTransforms) {
     try {
@@ -161,9 +144,7 @@ export function runOutboundContentTransforms(
   return content;
 }
 
-export function runContainerEnvContributors(
-  occupiedKeys: Iterable<string> = [],
-): Record<string, string> {
+export function runContainerEnvContributors(occupiedKeys: Iterable<string> = []): Record<string, string> {
   const owners = new Map<string, string>();
   for (const key of occupiedKeys) owners.set(key, 'NanoClaw core');
   const merged: Record<string, string> = {};
@@ -172,27 +153,19 @@ export function runContainerEnvContributors(
     const contribution = registration.callback();
     if (contribution == null) continue;
     if (typeof contribution !== 'object' || Array.isArray(contribution)) {
-      throw new TypeError(
-        `Container env contributor "${registration.name}" returned a malformed value`,
-      );
+      throw new TypeError(`Container env contributor "${registration.name}" returned a malformed value`);
     }
     for (const [key, value] of Object.entries(contribution)) {
       if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) {
-        throw new Error(
-          `Container env contributor "${registration.name}" returned invalid key "${key}"`,
-        );
+        throw new Error(`Container env contributor "${registration.name}" returned invalid key "${key}"`);
       }
       if (value === undefined) continue;
       if (typeof value !== 'string') {
-        throw new TypeError(
-          `Container env contributor "${registration.name}" returned non-string value for "${key}"`,
-        );
+        throw new TypeError(`Container env contributor "${registration.name}" returned non-string value for "${key}"`);
       }
       const previousOwner = owners.get(key);
       if (previousOwner) {
-        throw new Error(
-          `Container env key "${key}" from "${registration.name}" conflicts with ${previousOwner}`,
-        );
+        throw new Error(`Container env key "${key}" from "${registration.name}" conflicts with ${previousOwner}`);
       }
       owners.set(key, `"${registration.name}"`);
       merged[key] = value;
@@ -242,9 +215,7 @@ export type HosthooksProbeResult =
  * Pass a loader that imports/calls getHosthooksCapabilities; import failures
  * and throws become `{ present: false }` instead of escaping to the caller.
  */
-export function probeHosthooksCapabilities(
-  load: () => HosthooksCapabilitiesSnapshot,
-): HosthooksProbeResult {
+export function probeHosthooksCapabilities(load: () => HosthooksCapabilitiesSnapshot): HosthooksProbeResult {
   try {
     return { present: true, ...load() };
   } catch (error) {
@@ -263,10 +234,7 @@ function isDeliveryPolicyResult(value: unknown): value is DeliveryPolicyResult |
   );
 }
 
-function removeRegistration<T>(
-  registrations: NamedRegistration<T>[],
-  registration: NamedRegistration<T>,
-): void {
+function removeRegistration<T>(registrations: NamedRegistration<T>[], registration: NamedRegistration<T>): void {
   const index = registrations.indexOf(registration);
   if (index >= 0) registrations.splice(index, 1);
 }

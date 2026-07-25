@@ -29,6 +29,7 @@ import { getSession } from '../../db/sessions.js';
 import { wakeContainer } from '../../container-runner.js';
 import { GuardDenyError, guard } from '../../guard/index.js';
 import { log } from '../../log.js';
+import { logInboundMessage } from '../../conversation-log.js';
 import { openInboundDb, resolveSession, sessionDir, writeSessionMessage } from '../../session-manager.js';
 import type { PendingApproval, Session } from '../../types.js';
 import { requestApproval } from '../approvals/index.js';
@@ -353,6 +354,9 @@ async function performAgentRoute(
     a2aMsgId,
     forwardedFileCount: countForwardedFiles(forwardedContent),
   });
+  const targetGroup = getAgentGroup(targetAgentGroupId);
+  if (targetGroup) logInboundMessage(targetGroup.folder, forwardedContent, new Date().toISOString());
+  // To stop logging A2A messages to the target's conversation log, remove the two lines above and re-comment the import.
   const fresh = getSession(targetSession.id);
   if (fresh) await wakeContainer(fresh);
 }

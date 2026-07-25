@@ -31,11 +31,7 @@ function base64UrlJson(value: unknown): string {
   return Buffer.from(JSON.stringify(value)).toString('base64url');
 }
 
-function signRs256Jwt(
-  payload: Record<string, unknown>,
-  privateKey: crypto.KeyObject,
-  kid = 'test-key',
-): string {
+function signRs256Jwt(payload: Record<string, unknown>, privateKey: crypto.KeyObject, kid = 'test-key'): string {
   const header = { alg: 'RS256', typ: 'JWT', kid };
   const encodedHeader = base64UrlJson(header);
   const encodedPayload = base64UrlJson(payload);
@@ -188,10 +184,7 @@ describe('webchat-auth', () => {
   });
 
   it('creates and validates signed session cookies', () => {
-    const record = createSession(
-      { userId: 'web:basic:alice', displayName: 'Alice', authMethod: 'basic' },
-      3600,
-    );
+    const record = createSession({ userId: 'web:basic:alice', displayName: 'Alice', authMethod: 'basic' }, 3600);
     const signed = signSessionCookie(record.id, 'session-secret');
     const parsed = parseSessionCookie(signed, 'session-secret');
     expect(parsed).toBe(record.id);
@@ -278,10 +271,10 @@ describe('webchat-auth', () => {
         });
       }
       if (url === 'https://api.github.com/user') {
-        return new Response(
-          JSON.stringify({ id: 42, login: 'alice', email: 'alice@example.com', name: 'Alice' }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } },
-        );
+        return new Response(JSON.stringify({ id: 42, login: 'alice', email: 'alice@example.com', name: 'Alice' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
       }
       return new Response('not found', { status: 404 });
     });
@@ -459,12 +452,7 @@ describe('webchat-auth', () => {
           },
         } as unknown as ServerResponse;
         const logins: string[] = [];
-        const established = await tryEstablishExternalSession(
-          cfg,
-          req,
-          (u) => logins.push(u.userId),
-          res,
-        );
+        const established = await tryEstablishExternalSession(cfg, req, (u) => logins.push(u.userId), res);
         expect(established).toEqual({ userId: 'web:ext:user-123', displayName: 'Pat Parent' });
         expect(logins).toEqual(['web:ext:user-123']);
         expect(setCookie.some((c) => c.startsWith('webchat_session='))).toBe(true);
@@ -502,9 +490,9 @@ describe('webchat-auth', () => {
         },
         keys.privateKey,
       );
-      const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-        new Response(JSON.stringify({ keys: [jwk] }), { status: 200 }),
-      );
+      const fetchMock = vi
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValue(new Response(JSON.stringify({ keys: [jwk] }), { status: 200 }));
       try {
         const cfg = externalPublicConfig();
         const req = { headers: { cookie: `${cookieName}=${jwt}` } } as IncomingMessage;
@@ -528,9 +516,9 @@ describe('webchat-auth', () => {
         },
         keys.privateKey,
       );
-      const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-        new Response(JSON.stringify({ keys: [jwk] }), { status: 200 }),
-      );
+      const fetchMock = vi
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValue(new Response(JSON.stringify({ keys: [jwk] }), { status: 200 }));
       try {
         const cfg = externalPublicConfig({
           emailDomains: [],
@@ -570,9 +558,9 @@ describe('webchat-auth', () => {
         },
         keys.privateKey,
       );
-      const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-        new Response(JSON.stringify({ keys: [jwk] }), { status: 200 }),
-      );
+      const fetchMock = vi
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValue(new Response(JSON.stringify({ keys: [jwk] }), { status: 200 }));
       try {
         const cfg = externalPublicConfig({
           emailDomains: ['example.com'],
@@ -617,9 +605,9 @@ describe('webchat-auth', () => {
         },
         keys.privateKey,
       );
-      const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-        new Response(JSON.stringify({ keys: [jwk] }), { status: 200 }),
-      );
+      const fetchMock = vi
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValue(new Response(JSON.stringify({ keys: [jwk] }), { status: 200 }));
       try {
         const allowByUid = externalPublicConfig(
           {
@@ -652,10 +640,7 @@ describe('webchat-auth', () => {
     it('does not override an existing webchat_session', async () => {
       const { tryEstablishExternalSession, resolveSessionUser } = await import('./webchat-auth.js');
       const cfg = externalPublicConfig();
-      const existing = createSession(
-        { userId: 'web:basic:alice', displayName: 'Alice', authMethod: 'basic' },
-        3600,
-      );
+      const existing = createSession({ userId: 'web:basic:alice', displayName: 'Alice', authMethod: 'basic' }, 3600);
       const cookie = signSessionCookie(existing.id, cfg.sessionSecret);
       const req = {
         headers: { cookie: `webchat_session=${encodeURIComponent(cookie)}; ${cookieName}=ignored` },

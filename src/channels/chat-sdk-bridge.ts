@@ -660,14 +660,21 @@ async function handleForwardedEvent(
       const interactionId = interaction.id as string;
       const interactionToken = interaction.token as string;
 
-      // Parse the selected option from custom_id
+      // Parse the selected option from custom_id.
+      // @chat-adapter/discord encodes custom_id as `actionId\nvalue` (newline
+      // delimiter). Split on \n first to isolate the actionId, then parse the
+      // questionId and option index out of it. Without this, the `\n<idx>` suffix
+      // contaminates `tail` and resolveSelectedOption can't match it as a digit.
       let questionId: string | undefined;
       let tail: string | undefined;
       if (customId?.startsWith('ncq:')) {
-        const colonIdx = customId.indexOf(':', 4); // after "ncq:"
+        const nlIdx = customId.indexOf('\n');
+        const actionPart = nlIdx !== -1 ? customId.slice(0, nlIdx) : customId;
+        const valuePart = nlIdx !== -1 ? customId.slice(nlIdx + 1) : undefined;
+        const colonIdx = actionPart.indexOf(':', 4); // after "ncq:"
         if (colonIdx !== -1) {
-          questionId = customId.slice(4, colonIdx);
-          tail = customId.slice(colonIdx + 1);
+          questionId = actionPart.slice(4, colonIdx);
+          tail = valuePart ?? actionPart.slice(colonIdx + 1);
         }
       }
 
@@ -676,8 +683,7 @@ async function handleForwardedEvent(
         ((interaction.message as Record<string, unknown>)?.embeds as Array<Record<string, unknown>>) || [];
       const originalDescription = (originalEmbeds[0]?.description as string) || '';
       const render = questionId ? getAskQuestionRender(questionId) : undefined;
-      // Discord custom_id mirrors the new index-based encoding (see Button
-      // construction). Decode back to the real option value for downstream.
+      // Decode the option index back to the real option value for downstream.
       const selectedOption = resolveSelectedOption(render, tail, tail);
       const cardTitle = render?.title ?? ((originalEmbeds[0]?.title as string) || '❓ Question');
       const matchedOpt = render?.options.find((o) => o.value === selectedOption);

@@ -25,12 +25,9 @@ async function installAgentGroupLiveRefresh(): Promise<void> {
   try {
     const { registerDeliveryAction, reenterGuardedDeliveryAction } = await import('./delivery.js');
     const { notifyAgent } = await import('./modules/approvals/index.js');
-    const { registerApprovalHandler, getApprovalHandler } = await import(
-      './modules/approvals/primitive.js'
-    );
-    const { createAgent, requestCreateAgentHold, validateCreateAgent } = await import(
-      './modules/agent-to-agent/create-agent.js'
-    );
+    const { registerApprovalHandler, getApprovalHandler } = await import('./modules/approvals/primitive.js');
+    const { createAgent, requestCreateAgentHold, validateCreateAgent } =
+      await import('./modules/agent-to-agent/create-agent.js');
     const { agentsCreate } = await import('./modules/agent-to-agent/guard.js');
 
     registerDeliveryAction(

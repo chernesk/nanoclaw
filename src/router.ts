@@ -333,7 +333,7 @@ export async function routeInbound(event: InboundEvent): Promise<void> {
     );
     const effectiveThreadId = threadsEnabled ? event.threadId : null;
 
-// @nanoclaw-hosthooks:router-policy:begin
+    // @nanoclaw-hosthooks:router-policy:begin
     const defaultEngages = evaluateEngage(agent, messageText, isMention, mg, effectiveThreadId);
     const hosthooksPolicy = runDeliveryPolicies({
       event,
@@ -347,13 +347,13 @@ export async function routeInbound(event: InboundEvent): Promise<void> {
       defaultEngages,
     });
     const engages = hosthooksPolicy.engages;
-// @nanoclaw-hosthooks:router-policy:end
+    // @nanoclaw-hosthooks:router-policy:end
 
     const accessOk = engages && (!accessGate || accessGate(event, userId, mg, agent.agent_group_id).allowed);
     const scopeOk = engages && (!senderScopeGate || senderScopeGate(event, userId, mg, agent).allowed);
 
     if (engages && accessOk && scopeOk) {
-// @nanoclaw-hosthooks:router-engaged-delivery:begin
+      // @nanoclaw-hosthooks:router-engaged-delivery:begin
       await deliverToAgent(
         agent,
         agentGroup,
@@ -365,7 +365,7 @@ export async function routeInbound(event: InboundEvent): Promise<void> {
         hosthooksPolicy.wake,
         hosthooksPolicy.skipCommandGate,
       );
-// @nanoclaw-hosthooks:router-engaged-delivery:end
+      // @nanoclaw-hosthooks:router-engaged-delivery:end
       engagedCount++;
 
       // Mention-sticky: ask the adapter to subscribe the thread so the
@@ -397,7 +397,7 @@ export async function routeInbound(event: InboundEvent): Promise<void> {
       // message (which also stages their attachments to disk via
       // writeSessionMessage → extractAttachmentFiles) is exactly what the
       // gate is meant to prevent.
-// @nanoclaw-hosthooks:router-accumulate-delivery:begin
+      // @nanoclaw-hosthooks:router-accumulate-delivery:begin
       await deliverToAgent(
         agent,
         agentGroup,
@@ -409,7 +409,7 @@ export async function routeInbound(event: InboundEvent): Promise<void> {
         false,
         hosthooksPolicy.skipCommandGate,
       );
-// @nanoclaw-hosthooks:router-accumulate-delivery:end
+      // @nanoclaw-hosthooks:router-accumulate-delivery:end
       accumulatedCount++;
     } else {
       log.debug('Message not engaged for agent (drop policy)', {
@@ -496,10 +496,10 @@ async function deliverToAgent(
   userId: string | null,
   threadsEnabled: boolean,
   effectiveThreadId: string | null,
-// @nanoclaw-hosthooks:router-delivery-signature:begin
+  // @nanoclaw-hosthooks:router-delivery-signature:begin
   wake: boolean,
   skipCommandGate = false,
-// @nanoclaw-hosthooks:router-delivery-signature:end
+  // @nanoclaw-hosthooks:router-delivery-signature:end
 ): Promise<void> {
   // Apply the resolved thread policy (wiring override AND channel declaration
   // AND adapter capability — resolveThreadPolicy at fanout): thread-enabled
@@ -529,9 +529,9 @@ async function deliverToAgent(
   // Command gate: classify slash commands before they reach the container.
   // Filtered commands are dropped silently. Denied admin commands get a
   // permission-denied response written directly to messages_out.
-// @nanoclaw-hosthooks:router-command-gate:begin
+  // @nanoclaw-hosthooks:router-command-gate:begin
   if (!skipCommandGate && (event.message.kind === 'chat' || event.message.kind === 'chat-sdk')) {
-// @nanoclaw-hosthooks:router-command-gate:end
+    // @nanoclaw-hosthooks:router-command-gate:end
     const gate = gateCommand(event.message.content, userId, agent.agent_group_id);
     if (gate.action === 'filter') {
       log.debug('Filtered command dropped by gate', { agentGroupId: agent.agent_group_id });

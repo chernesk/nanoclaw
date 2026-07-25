@@ -219,7 +219,8 @@ async function drainSession(session: Session): Promise<void> {
           pauseTypingRefreshAfterDelivery(session.id);
         }
 
-        if (msg.kind === 'chat' && msg.channel_type !== 'agent') {
+        // To stop logging A2A outbound messages, restore `&& msg.channel_type !== 'agent'` to the condition below.
+        if (msg.kind === 'chat') {
           logOutboundMessage(agentGroup.id, agentGroup.folder, agentGroup.name, msg.content, msg.timestamp);
         }
       } catch (err) {
@@ -402,7 +403,7 @@ async function deliverMessage(
       ? readOutboxFiles(session.agent_group_id, session.id, msg.id, content.files as string[])
       : undefined;
 
-// @nanoclaw-hosthooks:delivery-transform:begin
+  // @nanoclaw-hosthooks:delivery-transform:begin
   const deliverContent = runOutboundContentTransforms({
     content: msg.content,
     message: msg,
@@ -410,7 +411,7 @@ async function deliverMessage(
     agentGroup: getAgentGroup(session.agent_group_id),
     parsed: content,
   });
-// @nanoclaw-hosthooks:delivery-transform:end
+  // @nanoclaw-hosthooks:delivery-transform:end
   const platformMsgId = await deliveryAdapter.deliver(
     msg.channel_type,
     msg.platform_id,

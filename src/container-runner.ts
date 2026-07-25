@@ -455,17 +455,14 @@ async function buildContainerArgs(
   // Environment — only vars read by code we don't own.
   // Everything NanoClaw-specific is in container.json (read by runner at startup).
   args.push('-e', `TZ=${TIMEZONE}`);
-// @nanoclaw-hosthooks:container-env:begin
+  // @nanoclaw-hosthooks:container-env:begin
   // providerContribution is the buildContainerArgs parameter already in
   // scope at the TZ anchor in stock NanoClaw (upstream/main).
-  const hosthookEnv = runContainerEnvContributors([
-    'TZ',
-    ...Object.keys(providerContribution.env ?? {}),
-  ]);
+  const hosthookEnv = runContainerEnvContributors(['TZ', ...Object.keys(providerContribution.env ?? {})]);
   for (const [key, value] of Object.entries(hosthookEnv)) {
     args.push('-e', `${key}=${value}`);
   }
-// @nanoclaw-hosthooks:container-env:end
+  // @nanoclaw-hosthooks:container-env:end
 
   // Provider-contributed env vars (e.g. XDG_DATA_HOME, OPENCODE_*, NO_PROXY).
   if (providerContribution.env) {

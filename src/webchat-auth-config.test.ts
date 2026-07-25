@@ -130,9 +130,7 @@ describe('loadWebAdapterAuthConfig', () => {
     vi.mocked(log.warn).mockClear();
     const cfg = loadWebAdapterAuthConfig();
     expect(cfg?.public?.oidcEnabled).toBe(true);
-    expect(vi.mocked(log.warn)).toHaveBeenCalledWith(
-      expect.stringContaining('allowlist is empty'),
-    );
+    expect(vi.mocked(log.warn)).toHaveBeenCalledWith(expect.stringContaining('allowlist is empty'));
   });
 
   it('allows public mode with only external session enabled', () => {

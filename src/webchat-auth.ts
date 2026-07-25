@@ -306,10 +306,7 @@ export function buildAuthConfigResponse(config: PublicAuthConfig): AuthConfigRes
   };
 }
 
-export function resolveSessionUser(
-  config: PublicAuthConfig,
-  req: http.IncomingMessage,
-): ResolvedWebUser | null {
+export function resolveSessionUser(config: PublicAuthConfig, req: http.IncomingMessage): ResolvedWebUser | null {
   const raw = parseCookieHeader(req.headers.cookie, WEBCHAT_SESSION_COOKIE);
   const sessionId = parseSessionCookie(raw, config.sessionSecret);
   if (!sessionId) return null;
@@ -321,10 +318,7 @@ export function resolveSessionUser(
 /** Stable provider id used in allowlist `subs` entries (`ext:<sub>`). */
 export const EXTERNAL_SESSION_PROVIDER_ID = 'ext';
 
-function identityFromExternalClaims(
-  config: PublicAuthConfig,
-  claims: Record<string, unknown>,
-): WebchatSessionUser {
+function identityFromExternalClaims(config: PublicAuthConfig, claims: Record<string, unknown>): WebchatSessionUser {
   const ext = config.externalSession;
   const idRaw = claims[ext.userIdClaim];
   const idPart = typeof idRaw === 'string' || typeof idRaw === 'number' ? String(idRaw).trim() : '';
@@ -332,13 +326,8 @@ function identityFromExternalClaims(
 
   const nameRaw = claims[ext.displayNameClaim];
   const email = typeof claims.email === 'string' ? claims.email : undefined;
-  const preferred =
-    typeof claims.preferred_username === 'string' ? claims.preferred_username : undefined;
-  const displayName =
-    (typeof nameRaw === 'string' && nameRaw.trim()) ||
-    email ||
-    preferred ||
-    idPart;
+  const preferred = typeof claims.preferred_username === 'string' ? claims.preferred_username : undefined;
+  const displayName = (typeof nameRaw === 'string' && nameRaw.trim()) || email || preferred || idPart;
 
   return {
     userId: `${ext.userIdPrefix}${idPart}`,
@@ -463,9 +452,7 @@ function webchatHomePath(publicPath?: string): string {
 
 function htmlPage(res: http.ServerResponse, status: number, title: string, body: string): void {
   res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8' });
-  res.end(
-    `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${title}</title></head><body>${body}</body></html>`,
-  );
+  res.end(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${title}</title></head><body>${body}</body></html>`);
 }
 
 async function startOidcLogin(

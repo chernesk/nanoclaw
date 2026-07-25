@@ -1,11 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { getHosthooksCapabilities, registerDeliveryPolicy, registerOutboundContentTransform } =
-  vi.hoisted(() => ({
-    getHosthooksCapabilities: vi.fn(),
-    registerDeliveryPolicy: vi.fn(),
-    registerOutboundContentTransform: vi.fn(),
-  }));
+const { getHosthooksCapabilities, registerDeliveryPolicy, registerOutboundContentTransform } = vi.hoisted(() => ({
+  getHosthooksCapabilities: vi.fn(),
+  registerDeliveryPolicy: vi.fn(),
+  registerOutboundContentTransform: vi.fn(),
+}));
 
 vi.mock('./hosthooks.js', () => ({
   getHosthooksCapabilities,
@@ -84,10 +83,7 @@ describe('webchat hosthooks registration', () => {
 
   it('registers named delivery and outbound hooks', () => {
     registerWebchatHosthooks();
-    expect(registerDeliveryPolicy).toHaveBeenCalledWith(
-      'nanoclaw-webchat:lobby-routing',
-      expect.any(Function),
-    );
+    expect(registerDeliveryPolicy).toHaveBeenCalledWith('nanoclaw-webchat:lobby-routing', expect.any(Function));
     expect(registerOutboundContentTransform).toHaveBeenCalledWith(
       'nanoclaw-webchat:sender-attribution',
       expect.any(Function),
@@ -119,11 +115,7 @@ describe('webchat hosthooks registration', () => {
 
   it('makes peer, synthetic, and historical deliveries context-only', () => {
     const { policy } = registrations();
-    for (const parsed of [
-      { routing: { isPeerReply: true } },
-      { synthetic: true },
-      { historicalReplay: true },
-    ]) {
+    for (const parsed of [{ routing: { isPeerReply: true } }, { synthetic: true }, { historicalReplay: true }]) {
       expect(policy({ parsed, agentGroup: { folder: 'sarah' } })).toEqual({
         wake: false,
         skipCommandGate: true,
