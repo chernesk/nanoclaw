@@ -147,6 +147,29 @@ describe('final-output blocks in a task run', () => {
     expect(getUndeliveredMessages()).toHaveLength(1);
   });
 
+  it('does not re-send a <message to> block echoing a same-turn send_message tool call', () => {
+    const { sent, taskBlocks } = dispatchResultText(
+      '<message to="family">hi</message>',
+      { ...taskRouting, taskRun: false },
+      new Set(['family']),
+    );
+
+    expect(sent).toBe(1);
+    expect(taskBlocks).toEqual([]);
+    expect(getUndeliveredMessages()).toHaveLength(0);
+  });
+
+  it('still delivers a <message to> block for a destination the tool call did not target', () => {
+    const { sent } = dispatchResultText(
+      '<message to="family">hi</message>',
+      { ...taskRouting, taskRun: false },
+      new Set(['someone-else']),
+    );
+
+    expect(sent).toBe(1);
+    expect(getUndeliveredMessages()).toHaveLength(1);
+  });
+
   it('nudges at most once and only when a task result contains inert blocks', () => {
     const blocks = [{ to: 'family', body: 'digest' }];
     expect(shouldNudgeTaskBlocks(true, blocks, false)).toBe(true);

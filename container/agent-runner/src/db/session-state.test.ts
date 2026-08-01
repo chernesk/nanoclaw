@@ -3,7 +3,9 @@ import { beforeEach, describe, expect, test } from 'bun:test';
 import { getOutboundDb, initTestSessionDb } from './connection.js';
 import {
   clearContinuation,
+  consumeToolSentDestinations,
   getContinuation,
+  markToolSentDestination,
   migrateLegacyContinuation,
   setContinuation,
 } from './session-state.js';
@@ -96,5 +98,29 @@ describe('session-state — legacy migration', () => {
 
     const second = migrateLegacyContinuation('claude');
     expect(second).toBe('once');
+  });
+});
+
+describe('session-state — tool-sent destinations', () => {
+  test('no marks — consume returns an empty set', () => {
+    expect(consumeToolSentDestinations()).toEqual(new Set());
+  });
+
+  test('records one or more destinations and clears on consume', () => {
+    markToolSentDestination('family');
+    markToolSentDestination('ops');
+    markToolSentDestination('family'); // duplicate mark — set semantics
+
+    expect(consumeToolSentDestinations()).toEqual(new Set(['family', 'ops']));
+    // Consuming clears the state — a second read sees nothing left over.
+    expect(consumeToolSentDestinations()).toEqual(new Set());
+  });
+
+  test('a mark from a later turn does not see an earlier consumed mark', () => {
+    markToolSentDestination('family');
+    consumeToolSentDestinations();
+
+    markToolSentDestination('ops');
+    expect(consumeToolSentDestinations()).toEqual(new Set(['ops']));
   });
 });

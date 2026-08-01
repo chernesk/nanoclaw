@@ -142,10 +142,17 @@ describe('timestamp formatting', () => {
 });
 
 describe('task timestamps', () => {
-  it('renders task time in the user TZ, same as chat rows', () => {
-    insertMessage('t1', 'task', { prompt: 'do the thing' }, { timestamp: '2026-01-05T12:00:00.000Z' });
+  it('renders the current time, not the row\'s queued-at timestamp', () => {
+    // A recurring task's row is inserted right after the *previous* fire, not
+    // when it's actually delivered — for a daily task that's ~24h stale by
+    // delivery time, which reads as "yesterday" to an agent reasoning about
+    // dates from it. The formatter must use the real current time instead.
+    const staleTimestamp = '2026-01-05T12:00:00.000Z';
+    insertMessage('t1', 'task', { prompt: 'do the thing' }, { timestamp: staleTimestamp });
+    const now = new Date().toISOString();
     const result = formatMessages(getPendingMessages());
-    expect(result).toContain(`time="${formatLocalTime('2026-01-05T12:00:00.000Z', TIMEZONE)}"`);
+    expect(result).not.toContain(`time="${formatLocalTime(staleTimestamp, TIMEZONE)}"`);
+    expect(result).toContain(`time="${formatLocalTime(now, TIMEZONE)}"`);
   });
 });
 

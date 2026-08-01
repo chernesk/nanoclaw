@@ -121,3 +121,43 @@ export function getCurrentInReplyTo(): string | null {
   if (!Number.isFinite(age) || age > IN_REPLY_TO_MAX_AGE_MS) return null;
   return row.value;
 }
+
+/**
+ * Destinations the `send_message` tool has already delivered to during the
+ * turn in flight. The poll loop consumes this after the SDK's final `result`
+ * text is in hand, so a `<message to="X">...</message>` block that only
+ * echoes a send the agent already made via the tool this same turn isn't
+ * delivered a second time (the same double-delivery class the task-run
+ * "one-door" comment in poll-loop.ts describes).
+ *
+ * Lives in outbound.db for the same reason as the in-reply-to stamp above:
+ * the MCP server is a separate stdio subprocess from the poll loop, so
+ * module-level state set by one is invisible to the other.
+ */
+const TOOL_SENT_DESTINATIONS_KEY = 'tool_sent_destinations';
+
+/** Age guard mirroring IN_REPLY_TO_MAX_AGE_MS — bounds staleness if a turn
+ *  ends without ever reaching the poll loop's consume point. */
+const TOOL_SENT_DESTINATIONS_MAX_AGE_MS = 30 * 60 * 1000;
+
+export function markToolSentDestination(destination: string): void {
+  const row = getOutboundDb()
+    .prepare('SELECT value FROM session_state WHERE key = ?')
+    .get(TOOL_SENT_DESTINATIONS_KEY) as { value: string } | undefined;
+  const existing: string[] = row ? JSON.parse(row.value) : [];
+  const set = new Set(existing);
+  set.add(destination);
+  setValue(TOOL_SENT_DESTINATIONS_KEY, JSON.stringify([...set]));
+}
+
+/** Read and clear the set of destinations sent to via tool this turn. */
+export function consumeToolSentDestinations(): Set<string> {
+  const row = getOutboundDb()
+    .prepare('SELECT value, updated_at FROM session_state WHERE key = ?')
+    .get(TOOL_SENT_DESTINATIONS_KEY) as { value: string; updated_at: string } | undefined;
+  if (!row) return new Set();
+  deleteValue(TOOL_SENT_DESTINATIONS_KEY);
+  const age = Date.now() - new Date(row.updated_at).getTime();
+  if (!Number.isFinite(age) || age > TOOL_SENT_DESTINATIONS_MAX_AGE_MS) return new Set();
+  return new Set(JSON.parse(row.value) as string[]);
+}

@@ -11,7 +11,7 @@ import path from 'path';
 
 import { findByName, getAllDestinations } from '../destinations.js';
 import { getMessageIdBySeq, getRoutingBySeq, writeMessageOut } from '../db/messages-out.js';
-import { getCurrentInReplyTo } from '../db/session-state.js';
+import { getCurrentInReplyTo, markToolSentDestination } from '../db/session-state.js';
 import { getSessionRouting } from '../db/session-routing.js';
 import { registerTools } from './server.js';
 import type { McpToolDefinition } from './types.js';
@@ -79,6 +79,11 @@ export const sendMessage: McpToolDefinition = {
           description: 'Destination name (e.g., "family", "worker-1").',
         },
         text: { type: 'string', description: 'Message content' },
+        subject: {
+          type: 'string',
+          description:
+            'Optional subject line. Only honored by email-backed destinations; chat channels ignore it.',
+        },
       },
       required: ['to', 'text'],
     },
@@ -86,6 +91,7 @@ export const sendMessage: McpToolDefinition = {
   async handler(args) {
     const to = args.to as string;
     const text = args.text as string;
+    const subject = args.subject as string | undefined;
     if (!to) return err(`to is required. Options: ${destinationList()}`);
     if (!text) return err('text is required');
 
@@ -100,8 +106,13 @@ export const sendMessage: McpToolDefinition = {
       platform_id: routing.platform_id,
       channel_type: routing.channel_type,
       thread_id: routing.thread_id,
-      content: JSON.stringify({ text }),
+      content: JSON.stringify(subject ? { text, subject } : { text }),
     });
+
+    // Recorded so the poll loop can recognize a same-turn <message to="...">
+    // block echoing this send as already-delivered instead of sending it
+    // again — see markToolSentDestination's doc comment.
+    markToolSentDestination(routing.resolvedName);
 
     log(`send_message: #${seq} → ${routing.resolvedName}`);
     return ok(`Message sent to ${routing.resolvedName} (id: ${seq})`);

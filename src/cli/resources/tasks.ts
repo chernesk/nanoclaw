@@ -8,6 +8,7 @@ import {
   findTaskSessions,
   getActiveSessions,
   getSession,
+  getSessionsByAgentGroup,
   isTaskThread,
   TASKS_SYSTEM_THREAD_ID,
 } from '../../db/sessions.js';
@@ -92,8 +93,17 @@ function selectedSessions(args: Record<string, unknown>, ctx: CallerContext): Sc
 
   const group = groupArg(args, ctx);
   if (group) {
-    // One session per live task series — the loops below already fan out across them.
-    return findTaskSessions(group).map((s) => ({ id: s.id, agent_group_id: s.agent_group_id }));
+    // Isolated per-series task sessions, plus any other active session this
+    // group owns — legacy tasks (created before task sessions existed, see
+    // docs/ncl-tasks-migration.md) still live in whatever chat session
+    // created them, and an agent's own group-scoped tasks call must still
+    // find those or it can never see/manage its own pre-migration tasks.
+    const taskSessions = findTaskSessions(group);
+    const otherSessions = getSessionsByAgentGroup(group).filter((s) => s.status === 'active');
+    const bySessionId = new Map(taskSessions.map((s) => [s.id, s]));
+    for (const s of otherSessions) if (!bySessionId.has(s.id)) bySessionId.set(s.id, s);
+    // The loops below already fan out across sessions.
+    return [...bySessionId.values()].map((s) => ({ id: s.id, agent_group_id: s.agent_group_id }));
   }
 
   if (ctx.caller === 'agent') return [];

@@ -89,6 +89,15 @@ export interface ChatSdkBridgeConfig {
    * and reactions still target the head of the reply.
    */
   maxTextLength?: number;
+  /**
+   * Optional override for sending with an explicit subject line. Used when
+   * outbound content carries a `subject` field (e.g. send_message's optional
+   * subject param). Chat-shaped adapters (Discord, Slack, and the Resend
+   * Chat SDK adapter's own postMessage) have no subject slot to carry it, so
+   * a channel that wants real subject support supplies its own send path
+   * here instead of going through adapter.postMessage.
+   */
+  sendWithSubject?: (threadId: string, text: string, subject: string) => Promise<{ id?: string } | undefined>;
 }
 
 /**
@@ -516,6 +525,11 @@ export function createChatSdkBridge(config: ChatSdkBridgeConfig): ChannelAdapter
       // Normal message
       const rawText = (content.markdown as string) || (content.text as string);
       const text = rawText ? transformText(rawText) : rawText;
+      const subject = typeof content.subject === 'string' && content.subject ? content.subject : undefined;
+      if (text && subject && config.sendWithSubject) {
+        const result = await config.sendWithSubject(tid, text, subject);
+        return result?.id;
+      }
       if (text) {
         // Attach files if present (FileUpload format: { data, filename })
         const fileUploads = message.files?.map((f: { data: Buffer; filename: string }) => ({

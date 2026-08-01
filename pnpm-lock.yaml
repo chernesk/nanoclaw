@@ -53,6 +53,9 @@ importers:
       qrcode:
         specifier: 1.5.4
         version: 1.5.4
+      resend:
+        specifier: 6.9.2
+        version: 6.9.2(@react-email/render@2.0.4(react-dom@19.2.8(react@19.2.8))(react@19.2.8))
       ws:
         specifier: 8.18.3
         version: 8.18.3

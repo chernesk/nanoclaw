@@ -14,6 +14,7 @@ import { getInboundDb, touchHeartbeat, clearStaleProcessingAcks } from './db/con
 import {
   clearContinuation,
   clearCurrentInReplyTo,
+  consumeToolSentDestinations,
   migrateLegacyContinuation,
   setContinuation,
   setCurrentInReplyTo,
@@ -519,8 +520,12 @@ export async function processQuery(
         // (send_message) mid-turn, or the message may not need a response
         // at all — either way the turn is finished.
         markCompleted(initialBatchIds);
+        // Read + clear before dispatching this turn's text — whether or not
+        // event.text exists, any tool sends this turn are done, and leaving
+        // the flag set would leak into a later, unrelated turn.
+        const toolSentDestinations = consumeToolSentDestinations();
         if (event.text) {
-          const { sent, hasUnwrapped, taskBlocks } = dispatchResultText(event.text, routing);
+          const { sent, hasUnwrapped, taskBlocks } = dispatchResultText(event.text, routing, toolSentDestinations);
           const willRetryTaskBlocks = shouldNudgeTaskBlocks(routing.taskRun, taskBlocks, taskBlockNudged);
           // One-door task delivery: the final text becomes the run log entry
           // while explicit append-log calls remain optional additive notes.
@@ -659,6 +664,7 @@ export interface TaskMessageBlock {
 export function dispatchResultText(
   text: string,
   routing: RoutingContext,
+  toolSentDestinations: ReadonlySet<string> = new Set(),
 ): { sent: number; hasUnwrapped: boolean; taskBlocks: TaskMessageBlock[] } {
   const MESSAGE_RE = /<message\s+to="([^"]+)"\s*>([\s\S]*?)<\/message>/g;
 
@@ -696,6 +702,19 @@ export function dispatchResultText(
       scratchpadParts.push(`[dropped: unknown destination "${toName}"] ${body}`);
       continue;
     }
+
+    // The agent already delivered to this destination via the send_message
+    // tool earlier in this same turn — this block is an echo of that send,
+    // not a second message. Same double-delivery class as the task-run
+    // "one-door" case above; count it as delivered (so the unwrapped-nudge
+    // below doesn't misfire) without sending it again.
+    if (toolSentDestinations.has(toName)) {
+      log(`<message to="${toName}"> echoes a send_message tool call already made this turn — not re-sent`);
+      scratchpadParts.push(`[already sent via send_message this turn — not re-delivered] ${body}`);
+      sent++;
+      continue;
+    }
+
     sendToDestination(dest, body, routing);
     sent++;
   }
