@@ -181,7 +181,20 @@ async function sweepSession(session: Session): Promise<void> {
   if (!agentGroup) return;
 
   const inPath = inboundDbPath(agentGroup.id, session.id);
-  if (!fs.existsSync(inPath)) return;
+  if (!fs.existsSync(inPath)) {
+    // The central DB still lists this session as active, but its on-disk
+    // directory is gone (e.g. deleted out from under a running host — see
+    // the incident this guards against: files stayed readable/writable via
+    // an already-open fd for hours after `rm -rf`, then went silently dead
+    // on the next restart with zero errors). Surface it instead of quietly
+    // dropping the session from every future sweep tick.
+    log.warn('Active session has no on-disk directory — skipping sweep', {
+      sessionId: session.id,
+      agentGroupId: agentGroup.id,
+      threadId: session.thread_id,
+    });
+    return;
+  }
 
   let inDb: Database.Database;
   let outDb: Database.Database | null = null;

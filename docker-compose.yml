@@ -1,0 +1,75 @@
+name: nanoclaw
+
+# Deploys the nanoclaw HOST process itself as a container (Docker-outside-
+# of-Docker — see Dockerfile.host for why). Onecli runs as its own separate
+# compose project (../onecli/ on the TrueNAS box, at
+# /mnt/Mirror20TB/chernesky/docker/onecli/) rather than being folded in
+# here — it predates this and other things may use it later. This project
+# joins onecli's network by name so the host process can resolve it as
+# `http://onecli:10254` and — more importantly — so every tier (onecli,
+# this host container, and the per-session agent containers it spawns as
+# siblings via the mounted socket) shares the same outer Docker daemon's
+# host-gateway, which is what host.docker.internal resolves against.
+#
+# IMPORTANT: the bind mount below maps the real TrueNAS checkout path onto
+# the IDENTICAL path inside the container, and `working_dir` matches it.
+# nanoclaw computes DATA_DIR/GROUPS_DIR/the agent-runner source path/etc.
+# from process.cwd() and passes those as bind-mount sources when spawning
+# sibling agent containers — they have to be real paths on the outer
+# Docker host, not paths inside this container's own mount namespace.
+# Don't change one side of this path pair without the other.
+
+services:
+  nanoclaw:
+    build:
+      context: .
+      dockerfile: Dockerfile.host
+    container_name: nanoclaw
+    restart: unless-stopped
+    working_dir: /mnt/Mirror20TB/vault/nanoclaw-v2
+    # uid 1000 (the image's built-in `node` user) needs supplementary access
+    # to the docker.sock's group to reach the outer daemon — 999 is that
+    # group's GID on THIS TrueNAS host specifically (`stat -c '%g'
+    # /var/run/docker.sock`); re-check if ever redeployed elsewhere.
+    group_add:
+      - "999"
+    environment:
+      - HOME=/home/node
+    env_file:
+      - nanoclaw.env
+    volumes:
+      # Docker-outside-of-Docker: talk to the OUTER daemon, not a nested one.
+      - /var/run/docker.sock:/var/run/docker.sock
+      # The real checkout — data/, groups/, container/, templates/, store/ —
+      # mounted at the same absolute path it lives at on the TrueNAS host.
+      - /mnt/Mirror20TB/vault/nanoclaw-v2:/mnt/Mirror20TB/vault/nanoclaw-v2
+      # Mount-security allowlist: intentionally OUTSIDE the project-root bind
+      # mount above (src/config.ts's MOUNT_ALLOWLIST_PATH comment: "never
+      # mounted into containers") — a small dedicated persisted dir instead
+      # of living inside the main checkout tree.
+      - /mnt/Mirror20TB/vault/nanoclaw-v2-host-config:/home/node/.config/nanoclaw
+      # signal-cli itself (spawned by src/channels/signal.ts) is never told
+      # a --config dir — it always resolves its own default location from
+      # $HOME. SIGNAL_DATA_DIR (in nanoclaw.env) only controls where
+      # NANOCLAW's own code reads attachments from; it has no effect on
+      # where the signal-cli binary looks for its account/session state.
+      # Same underlying host directory, mounted a second time at signal-cli's
+      # actual default path for HOME=/home/node — not a copy, no drift risk.
+      - /mnt/Mirror20TB/vault/nanoclaw-v2/signal-cli-data:/home/node/.local/share/signal-cli
+      # Same DooD path-identity problem as everything above, but for
+      # os.tmpdir(): the OneCLI SDK's applyContainerConfig() writes the
+      # combined CA cert (for HTTPS interception/credential injection) to
+      # os.tmpdir() and bind-mounts THAT path into each spawned agent
+      # container. Without this, os.tmpdir() resolves to /tmp inside only
+      # THIS container's own mount namespace — invisible to the outer
+      # TrueNAS daemon, which finds nothing there and mounts an empty file,
+      # so every agent container fails TLS trust ("self-signed certificate
+      # detected"). Bind-mounting a real host dir at /tmp here makes
+      # whatever the SDK writes actually visible for the sibling mount.
+      - /mnt/Mirror20TB/vault/nanoclaw-v2-tmp:/tmp
+    networks:
+      - onecli_onecli
+
+networks:
+  onecli_onecli:
+    external: true

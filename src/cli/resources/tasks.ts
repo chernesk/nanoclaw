@@ -32,6 +32,7 @@ import {
   type ScheduledTaskRow,
   validateRecurrence,
 } from '../../modules/scheduling/create.js';
+import { log } from '../../log.js';
 import { inboundDbPath, withInboundDb } from '../../session-manager.js';
 import { registerResource } from '../crud.js';
 import { appendRunLog } from '../../modules/scheduling/run-log.js';
@@ -111,7 +112,16 @@ function selectedSessions(args: Record<string, unknown>, ctx: CallerContext): Sc
 }
 
 function withInbound<T>(session: ScopedSession, fn: (db: Database.Database) => T): T | undefined {
-  if (!fs.existsSync(inboundDbPath(session.agent_group_id, session.id))) return undefined;
+  if (!fs.existsSync(inboundDbPath(session.agent_group_id, session.id))) {
+    // Same missing-directory case host-sweep.ts guards against: the central
+    // DB still lists this session, but its on-disk directory is gone. Surface
+    // it here too so `ncl tasks list/get` don't just quietly omit dead series.
+    log.warn('Session has no on-disk directory — omitting from task query', {
+      sessionId: session.id,
+      agentGroupId: session.agent_group_id,
+    });
+    return undefined;
+  }
   return withInboundDb(session.agent_group_id, session.id, fn);
 }
 

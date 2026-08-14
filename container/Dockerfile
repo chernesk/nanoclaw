@@ -48,6 +48,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
         ca-certificates \
         curl \
         git \
+        gosu \
         tini \
         unzip \
     && if [ "$INSTALL_CJK_FONTS" = "true" ]; then \
@@ -120,9 +121,13 @@ RUN mkdir -p /workspace/group /workspace/extra && \
     chown -R node:node /workspace && \
     chmod 777 /home/node
 
-USER node
 WORKDIR /workspace/group
 
+# No USER directive here (unlike upstream, which sets USER node at this
+# point) — entrypoint.sh needs to start as root to install a per-spawn CA
+# cert (see below) before dropping to node via gosu. It always ends up
+# running the actual agent as the unprivileged node user either way.
+#
 # tini is PID 1, reaps zombies, forwards signals cleanly. entrypoint.sh does
-# `exec bun ...` so bun runs as tini's direct child.
+# `exec gosu node bun ...` so bun runs as tini's direct child.
 ENTRYPOINT ["/usr/bin/tini", "--", "/app/entrypoint.sh"]

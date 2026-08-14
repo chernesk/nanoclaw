@@ -1,0 +1,134 @@
+# syntax=docker/dockerfile:1.7
+#
+# NanoClaw Host — the orchestrator process, containerized.
+#
+# This is Docker-outside-of-Docker: at runtime the container talks to the
+# OUTER Docker daemon via a mounted socket (docker-compose.yml) to spawn
+# per-session agent containers as siblings, not children. Because of that,
+# nanoclaw's own path computations (DATA_DIR, GROUPS_DIR, the agent-runner
+# source dir, etc. — all derived from process.cwd() in src/config.ts) must
+# resolve to REAL paths on the outer host, not just paths inside this
+# image's filesystem. This image therefore does NOT bake in `container/`,
+# `templates/`, `data/`, or `groups/` — those come from a bind mount of the
+# real host checkout at deploy time (see docker-compose.yml), with
+# `working_dir` set to that same real path so process.cwd() matches. Only
+# the built app itself (dist/ + node_modules) lives at a fixed image path
+# (/app) and is invoked by absolute path, decoupled from cwd.
+#
+# Runs as the built-in `node` user (uid 1000), matching the agent
+# container's own default user AND venus's original bare-metal deployment
+# (where the host process ran as the login user, uid 1000). This matters
+# beyond convention: nanoclaw's own container-runner.ts skips overriding a
+# spawned agent container's user when the HOST's uid is 0 or 1000 — it
+# assumes files the host creates for the agent to consume (e.g.
+# .claude-shared/, bind-mounted at /home/node/.claude in the agent
+# container) are already owned by a uid the agent's fixed uid-1000 `node`
+# user can read/write. A root-uid host breaks that assumption (files come
+# out root-owned, agent gets EACCES) — running as 1000 keeps it true.
+# docker.sock access is granted via supplementary group membership
+# (docker-compose.yml's `group_add:`, matching the socket's GID on the
+# TrueNAS host) rather than needing root.
+
+ARG NODE_VERSION=22
+
+# ---- Builder stage ---------------------------------------------------------
+FROM node:${NODE_VERSION}-slim AS builder
+
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt,sharing=locked \
+    apt-get update && apt-get install -y --no-install-recommends \
+        python3 \
+        make \
+        g++ \
+        ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+ENV PNPM_HOME="/pnpm"
+ENV PATH="$PNPM_HOME:$PATH"
+# Keep in lockstep with package.json's `packageManager` field.
+ARG PNPM_VERSION=10.33.0
+RUN corepack enable && corepack prepare pnpm@${PNPM_VERSION} --activate
+
+WORKDIR /build
+COPY package.json pnpm-lock.yaml ./
+RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
+    pnpm install --frozen-lockfile
+
+COPY . .
+RUN pnpm run build
+
+# husky (a devDependency, for git hooks) is meaningless in a container
+# build and gets removed by the prune below — but package.json's `prepare`
+# script invokes it, and pnpm re-runs `prepare` as part of prune's re-link,
+# failing with "husky: not found" once it's gone. Drop the script first.
+RUN pnpm pkg delete scripts.prepare
+
+# Drop devDependencies from node_modules. better-sqlite3 (a regular dep)
+# keeps its compiled native addon; the python3/make/g++ toolchain that
+# built it doesn't need to survive into the final image.
+RUN pnpm prune --prod
+
+# ---- signal-cli fetch stage -------------------------------------------------
+# Native (Java-free) build — same version/source setup/install-signal-cli.sh
+# uses on bare-metal installs. Bumping this must stay in sync with that script.
+#
+# 0.14.6 (not 0.14.3, setup/install-signal-cli.sh's stale pin) — venus's real
+# running instance was actually on 0.14.5-SNAPSHOT (installed separately via
+# an AUR package at /usr/bin/signal-cli, never through install-signal-cli.sh),
+# and 0.14.3 couldn't read its migrated account data: every inbound envelope
+# came back with source/sourceUuid/sourceNumber all null and a
+# `NullPointerException: getServerGuid(...) must not be null`, i.e. reading
+# a newer on-disk data format with an older binary. install-signal-cli.sh
+# should get the same bump.
+FROM node:${NODE_VERSION}-slim AS signal-cli
+ARG SIGNAL_CLI_VERSION=0.14.6
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+RUN curl -fLsS -o /tmp/signal-cli.tar.gz \
+      "https://github.com/AsamK/signal-cli/releases/download/v${SIGNAL_CLI_VERSION}/signal-cli-${SIGNAL_CLI_VERSION}-Linux-native.tar.gz" \
+    && mkdir -p /tmp/signal-cli-extract \
+    && tar -xzf /tmp/signal-cli.tar.gz -C /tmp/signal-cli-extract \
+    && mv /tmp/signal-cli-extract/signal-cli /usr/local/bin/signal-cli \
+    && chmod +x /usr/local/bin/signal-cli \
+    && rm -rf /tmp/signal-cli.tar.gz /tmp/signal-cli-extract
+
+# ---- docker CLI fetch stage --------------------------------------------------
+# Static CLI-only tarball — no daemon, no containerd/runc. We only ever
+# shell out to `docker` against the mounted host socket.
+FROM node:${NODE_VERSION}-slim AS docker-cli
+ARG DOCKER_CLI_VERSION=27.4.1
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+RUN curl -fLsS -o /tmp/docker.tgz \
+      "https://download.docker.com/linux/static/stable/x86_64/docker-${DOCKER_CLI_VERSION}.tgz" \
+    && tar -xzf /tmp/docker.tgz -C /tmp \
+    && mv /tmp/docker/docker /usr/local/bin/docker \
+    && chmod +x /usr/local/bin/docker \
+    && rm -rf /tmp/docker.tgz /tmp/docker
+
+# ---- Final stage -------------------------------------------------------------
+FROM node:${NODE_VERSION}-slim
+
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt,sharing=locked \
+    apt-get update && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        tini \
+        libz1 \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=signal-cli /usr/local/bin/signal-cli /usr/local/bin/signal-cli
+COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
+
+WORKDIR /app
+COPY --from=builder --chown=node:node /build/node_modules /app/node_modules
+COPY --from=builder --chown=node:node /build/dist /app/dist
+COPY --from=builder --chown=node:node /build/package.json /app/package.json
+
+USER node
+
+# `working_dir` is overridden at the compose/run level to the real host
+# checkout path — see docker-compose.yml. This WORKDIR is just where the
+# built app itself lives; not where the process actually runs from.
+ENTRYPOINT ["/usr/bin/tini", "--"]
+CMD ["node", "/app/dist/index.js"]

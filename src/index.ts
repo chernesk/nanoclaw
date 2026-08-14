@@ -51,6 +51,9 @@ import './cli/commands/index.js';
 import './cli/delivery-action.js';
 import { startCliServer, stopCliServer } from './cli/socket-server.js';
 
+// Local customization — not part of upstream, see local-hosthooks.ts.
+import './local-hosthooks.js';
+
 import type { ChannelAdapter, ChannelSetup } from './channels/adapter.js';
 import {
   initChannelAdapters,
