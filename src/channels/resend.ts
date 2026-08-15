@@ -6,8 +6,20 @@ import { createResendAdapter } from '@resend/chat-sdk-adapter';
 import { Resend } from 'resend';
 
 import { readEnvFile } from '../env.js';
+import type { ChannelDefaults } from './adapter.js';
 import { createChatSdkBridge } from './chat-sdk-bridge.js';
 import { registerChannelAdapter } from './channel-registry.js';
+
+/**
+ * Email: every conversation is effectively a DM addressed to the bot's
+ * address — the group branch is inert but required by the type. 'dm-only'
+ * because email has no mention metadata.
+ */
+const RESEND_DEFAULTS: ChannelDefaults = {
+  dm: { engageMode: 'pattern', engagePattern: '.', threads: false, unknownSenderPolicy: 'request_approval' },
+  group: { engageMode: 'pattern', engagePattern: '.', threads: false, unknownSenderPolicy: 'request_approval' },
+  mentions: 'dm-only',
+};
 
 registerChannelAdapter('resend', {
   factory: () => {
@@ -33,6 +45,7 @@ registerChannelAdapter('resend', {
       adapter: resendAdapter,
       concurrency: 'queue',
       supportsThreads: false,
+      defaults: RESEND_DEFAULTS,
       async sendWithSubject(threadId, text, subject) {
         const { toAddress } = resendAdapter.decodeThreadId(threadId);
         const response = await directClient.emails.send({
@@ -48,4 +61,5 @@ registerChannelAdapter('resend', {
       },
     });
   },
+  defaults: RESEND_DEFAULTS,
 });
