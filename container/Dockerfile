@@ -125,17 +125,25 @@ RUN mkdir -p /workspace/group /workspace/extra && \
 # agent runs unprivileged and needs none of them.
 RUN find / -xdev -perm -4000 -type f -exec chmod u-s {} + || true
 
+USER node
 WORKDIR /workspace/group
 
-# No USER directive here (unlike upstream, which sets USER node at this
-# point) — entrypoint.sh needs to start as root to install a per-spawn CA
-# cert (see below) before dropping to node via gosu. It always ends up
-# running the actual agent as the unprivileged node user either way.
+# The real host spawn (src/container-runner.ts) overrides ENTRYPOINT with
+# `--entrypoint bash` and execs bun directly — this USER directive is what it
+# actually runs as (no --user flag is passed when the host uid is 1000, so
+# the image default applies). A per-group derived image built by
+# buildAgentGroupImage() re-asserts `USER node` after its root-only apt/npm
+# install steps for the same reason. Do not drop this: container-runner.ts's
+# `--cap-drop=ALL` strips CAP_DAC_OVERRIDE, so a root-default container can't
+# fall back on root's usual permission bypass — it would hit chernesk-owned
+# (or whatever host uid mounted) session files as an unprivileged "other" and
+# every outbound.db write fails with "attempt to write a readonly database".
 #
-# tini is PID 1, reaps zombies, forwards signals cleanly. entrypoint.sh does
-# `exec gosu node bun ...` so bun runs as tini's direct child. Only applies
-# to a bare `docker run` — the host spawn overrides ENTRYPOINT and passes
-# --init instead (see hardeningArgs in src/container-runner.ts).
+# tini is PID 1, reaps zombies, forwards signals cleanly. entrypoint.sh below
+# only runs for a bare `docker run` (manual testing) — the host spawn never
+# hits it, so its root-only CA-cert-install step is best-effort/skipped when
+# not root; NODE_EXTRA_CA_CERTS (src/local-hosthooks.ts) covers CA trust for
+# the real spawn path instead.
 ENTRYPOINT ["/usr/bin/tini", "--", "/app/entrypoint.sh"]
 
 # ---- Provenance labels -------------------------------------------------------

@@ -9,23 +9,25 @@
 # post-mortem inspection if the container exits unexpectedly, then exec bun
 # so that bun becomes PID 1's direct child (under tini) and receives signals.
 #
-# Runs as root until the gosu exec at the bottom (see container/Dockerfile —
-# no USER directive there anymore) specifically so this step can install
-# OneCLI's per-spawn CA cert system-wide: the OneCLI SDK's
-# applyContainerConfig() sets SSL_CERT_FILE/DENO_CERT for the combined CA it
-# mounts at /tmp/onecli-combined-ca.pem, but Bun's own fetch/TLS stack
-# doesn't consult either of those — it does, like most things, consult the
-# OS trust store, so that's what we update here instead of chasing the
-# right runtime-specific env var.
+# The real host spawn (src/container-runner.ts) overrides ENTRYPOINT with
+# `--entrypoint bash` and never runs this script — this only executes for a
+# bare `docker run <image>` (manual testing, the default CMD path), as the
+# `node` user (Dockerfile USER node). The OneCLI CA-cert install below needs
+# root to write into the system trust store, so it's best-effort here and
+# skipped when not root; NODE_EXTRA_CA_CERTS (src/local-hosthooks.ts) covers
+# CA trust for the real spawn path regardless of user.
 
 set -e
 
-if [ -f /tmp/onecli-combined-ca.pem ]; then
-  cp /tmp/onecli-combined-ca.pem /usr/local/share/ca-certificates/onecli.crt
-  update-ca-certificates >&2
+if [ "$(id -u)" = "0" ]; then
+  if [ -f /tmp/onecli-combined-ca.pem ]; then
+    cp /tmp/onecli-combined-ca.pem /usr/local/share/ca-certificates/onecli.crt
+    update-ca-certificates >&2
+  fi
+  cat > /tmp/input.json
+  chown node:node /tmp/input.json
+  exec gosu node bun run /app/src/index.ts < /tmp/input.json
 fi
 
 cat > /tmp/input.json
-chown node:node /tmp/input.json
-
-exec gosu node bun run /app/src/index.ts < /tmp/input.json
+exec bun run /app/src/index.ts < /tmp/input.json
