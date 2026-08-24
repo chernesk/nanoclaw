@@ -14,6 +14,12 @@ logs/
 # Groups - per-installation state, not tracked
 groups/*
 
+# On installs where data/groups are symlinks (e.g. onto an encrypted
+# volume), the trailing-slash patterns above don't match the symlink
+# entry itself — only its contents. Match the entry directly too.
+/data
+/groups
+
 # Composer-managed CLAUDE.md artifacts (regenerated every spawn) and
 # per-group memory (CLAUDE.local.md) must never be committed.
 **/CLAUDE.local.md
