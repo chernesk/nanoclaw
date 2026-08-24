@@ -618,7 +618,7 @@ export function createSignalAdapter(config: {
 
     if (!text && !hasVoice && imageAttachments.length === 0 && pdfAttachments.length === 0) return;
 
-    const sender = (envelope.sourceNumber ?? envelope.sourceUuid ?? envelope.source ?? '').trim();
+    const sender = (envelope.sourceUuid ?? envelope.sourceNumber ?? envelope.source ?? '').trim();
     if (!sender) return;
 
     const senderName = (envelope.sourceName?.trim() || sender).trim();
