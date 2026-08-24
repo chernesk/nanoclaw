@@ -231,7 +231,7 @@ async function drainSession(session: Session): Promise<void> {
       deliveryAttempts.delete(msg.id);
       // To stop logging A2A outbound messages, add `&& msg.channelType !== 'agent'` to the condition below.
       if (msg.kind === 'chat') {
-        logOutboundMessage(agentGroup.id, agentGroup.folder, agentGroup.name, msg.content, new Date().toISOString());
+        await logOutboundMessage(agentGroup.id, agentGroup.folder, agentGroup.name, msg.content, new Date().toISOString());
       }
       if (msg.kind !== 'system' && msg.channelType !== 'agent') {
         pauseTypingRefreshAfterDelivery(session.id);

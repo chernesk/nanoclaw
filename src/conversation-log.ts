@@ -84,13 +84,13 @@ export function logInboundMessage(agentGroupFolder: string, content: string, tim
  * Called from delivery.ts after successful delivery for chat-kind, non-agent messages.
  * Skips messages without text (reactions, file-only messages, etc.).
  */
-export function logOutboundMessage(
+export async function logOutboundMessage(
   agentGroupId: string,
   agentGroupFolder: string,
   agentGroupName: string,
   content: string,
   timestamp: string,
-): void {
+): Promise<void> {
   try {
     if (!fs.existsSync(conversationsDir(agentGroupFolder))) return;
 
@@ -104,7 +104,7 @@ export function logOutboundMessage(
     const text = parsed.text as string | undefined;
     if (!text) return;
 
-    const config = getContainerConfig(agentGroupId);
+    const config = await getContainerConfig(agentGroupId);
     const speaker = config?.assistant_name ?? agentGroupName;
 
     const ts = new Date(timestamp);

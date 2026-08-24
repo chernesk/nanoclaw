@@ -452,7 +452,14 @@ describe('webchat-auth', () => {
           },
         } as unknown as ServerResponse;
         const logins: string[] = [];
-        const established = await tryEstablishExternalSession(cfg, req, (u) => logins.push(u.userId), res);
+        const established = await tryEstablishExternalSession(
+          cfg,
+          req,
+          (u) => {
+            logins.push(u.userId);
+          },
+          res,
+        );
         expect(established).toEqual({ userId: 'web:ext:user-123', displayName: 'Pat Parent' });
         expect(logins).toEqual(['web:ext:user-123']);
         expect(setCookie.some((c) => c.startsWith('webchat_session='))).toBe(true);
@@ -646,7 +653,9 @@ describe('webchat-auth', () => {
         headers: { cookie: `webchat_session=${encodeURIComponent(cookie)}; ${cookieName}=ignored` },
       } as IncomingMessage;
       const logins: string[] = [];
-      const result = await tryEstablishExternalSession(cfg, req, (u) => logins.push(u.userId));
+      const result = await tryEstablishExternalSession(cfg, req, (u) => {
+        logins.push(u.userId);
+      });
       expect(result).toEqual({ userId: 'web:basic:alice', displayName: 'Alice' });
       expect(logins).toEqual([]);
       expect(resolveSessionUser(cfg, req)?.userId).toBe('web:basic:alice');

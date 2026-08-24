@@ -676,9 +676,9 @@ describe('web channel adapter', () => {
     getDbMock.mockReset();
     getDbMock.mockReturnValue({} as ReturnType<typeof getDb>);
     hasTableMock.mockReset();
-    hasTableMock.mockImplementation((_db: unknown, table: string) => table === 'pending_approvals');
+    hasTableMock.mockImplementation(async (_db: unknown, table: string) => table === 'pending_approvals');
     getAgentGroupMock.mockReset();
-    getAgentGroupMock.mockImplementation((id: string) => {
+    getAgentGroupMock.mockImplementation(async (id: string) => {
       if (id === 'ag-sarah') {
         return { id: 'ag-sarah', folder: 'sarah', name: 'Sarah', agent_provider: null, created_at: '2020-01-01' };
       }
@@ -2999,7 +2999,7 @@ describe('web channel adapter', () => {
   });
 
   it('deletes thread without session cleanup when messaging group is missing', async () => {
-    getMessagingGroupMock.mockReturnValueOnce(undefined);
+    getMessagingGroupMock.mockResolvedValueOnce(undefined);
     await adapter.setup(setup);
     const createRes = await new Promise<{ status: number; body: { id: string } }>((resolve, reject) => {
       const req = http.request(
@@ -3183,7 +3183,7 @@ describe('web channel adapter', () => {
     webchatStore.addEngagedAgents('lobby', 'thread_abc', ['orphan']);
     const groupsSpy = vi
       .spyOn(agentGroups, 'getAllAgentGroups')
-      .mockReturnValue([
+      .mockResolvedValue([
         { id: 'ag-sarah', folder: 'sarah', name: 'Sarah', agent_provider: null, created_at: '2020-01-01' },
       ]);
     try {
@@ -3656,7 +3656,7 @@ describe('web channel adapter', () => {
 
       const ensureWirings = vi.mocked(webchatSync.ensureUserWebchatWirings);
       ensureWirings.mockClear();
-      ensureWirings.mockImplementation(() => undefined);
+      ensureWirings.mockImplementation(async () => undefined);
 
       try {
         adapter = createWebAdapter(externalAdapterOptions(testPort));
@@ -3705,7 +3705,7 @@ describe('web channel adapter', () => {
         expect(ensureWirings).toHaveBeenCalled();
       } finally {
         ensureWirings.mockReset();
-        ensureWirings.mockImplementation(() => undefined);
+        ensureWirings.mockImplementation(async () => undefined);
         fetchMock.mockRestore();
       }
     });
@@ -3723,7 +3723,7 @@ describe('web channel adapter', () => {
 
       const ensureWirings = vi.mocked(webchatSync.ensureUserWebchatWirings);
       ensureWirings.mockClear();
-      ensureWirings.mockImplementation(() => undefined);
+      ensureWirings.mockImplementation(async () => undefined);
 
       const origHandleUpgrade = WebSocketServer.prototype.handleUpgrade;
       WebSocketServer.prototype.handleUpgrade = function (
@@ -4924,7 +4924,7 @@ describe('web channel adapter', () => {
       channel_type: 'web',
       platform_id: 'dm:sarah',
     } as never);
-    getAgentGroupMock.mockReturnValueOnce(undefined);
+    getAgentGroupMock.mockResolvedValueOnce(undefined);
 
     await adapter.setup(setup);
     await adapter.deliver('inbox', null, {
@@ -5271,19 +5271,19 @@ describe('web channel adapter', () => {
     expect(actionCaptures).toHaveLength(0);
   });
 
-  it('isAuthorizedApprovalActor allows non-approval cards and exact approver', () => {
-    getPendingApprovalMock.mockReturnValue(undefined);
-    expect(isAuthorizedApprovalActor('web:github:1', 'missing')).toBe(true);
+  it('isAuthorizedApprovalActor allows non-approval cards and exact approver', async () => {
+    getPendingApprovalMock.mockResolvedValue(undefined);
+    expect(await isAuthorizedApprovalActor('web:github:1', 'missing')).toBe(true);
 
     getPendingApprovalMock.mockReturnValue({
       approval_id: 'a1',
       approver_user_id: 'web:github:1',
     } as never);
-    expect(isAuthorizedApprovalActor('web:github:1', 'a1')).toBe(true);
-    expect(isAuthorizedApprovalActor('web:github:2', 'a1')).toBe(false);
+    expect(await isAuthorizedApprovalActor('web:github:1', 'a1')).toBe(true);
+    expect(await isAuthorizedApprovalActor('web:github:2', 'a1')).toBe(false);
   });
 
-  it('isAuthorizedApprovalActor uses admin privilege when approver is unset', () => {
+  it('isAuthorizedApprovalActor uses admin privilege when approver is unset', async () => {
     const isOwnerMock = vi.mocked(isOwner);
     const hasAdminMock = vi.mocked(hasAdminPrivilege);
     getPendingApprovalMock.mockReturnValue({
@@ -5291,11 +5291,11 @@ describe('web channel adapter', () => {
       agent_group_id: 'ag-1',
       approver_user_id: null,
     } as never);
-    hasAdminMock.mockReturnValueOnce(false);
-    expect(isAuthorizedApprovalActor('web:github:1', 'a2')).toBe(false);
-    hasAdminMock.mockReturnValueOnce(true);
-    expect(isAuthorizedApprovalActor('web:github:1', 'a2')).toBe(true);
-    isOwnerMock.mockReturnValue(true);
+    hasAdminMock.mockResolvedValueOnce(false);
+    expect(await isAuthorizedApprovalActor('web:github:1', 'a2')).toBe(false);
+    hasAdminMock.mockResolvedValueOnce(true);
+    expect(await isAuthorizedApprovalActor('web:github:1', 'a2')).toBe(true);
+    isOwnerMock.mockResolvedValue(true);
   });
 
   it('does not mirror approval cards in public mode when origin owner mismatches approver', async () => {
@@ -5396,7 +5396,7 @@ describe('web channel adapter', () => {
       channel_type: 'web',
       platform_id: `dm:sarah:${encodeUserSuffix(alice)}`,
     } as never);
-    vi.mocked(isOwner).mockReturnValue(true);
+    vi.mocked(isOwner).mockResolvedValue(true);
 
     await adapter.setup(setup);
     await adapter.deliver(`inbox:${encodeUserSuffix(alice)}`, null, {
@@ -5488,9 +5488,9 @@ describe('web channel adapter', () => {
     expect(boot.forUserId).toBe('web:basic:alice');
   });
 
-  it('shouldMirrorApprovalToOrigin rejects when origin matches delivery platform', () => {
+  it('shouldMirrorApprovalToOrigin rejects when origin matches delivery platform', async () => {
     expect(
-      shouldMirrorApprovalToOrigin(
+      await shouldMirrorApprovalToOrigin(
         { platformId: 'inbox:web~basic~alice', threadId: 'main' },
         'q',
         'inbox:web~basic~alice',
@@ -5499,13 +5499,17 @@ describe('web channel adapter', () => {
     ).toBe(false);
   });
 
-  it('shouldMirrorApprovalToOrigin covers inbox, local, and lookup guards', () => {
-    expect(shouldMirrorApprovalToOrigin({ platformId: 'inbox', threadId: 'main' }, 'q', 'inbox:x', true)).toBe(false);
-    expect(shouldMirrorApprovalToOrigin({ platformId: 'dm:sarah', threadId: 'main' }, 'q', 'inbox', false)).toBe(true);
+  it('shouldMirrorApprovalToOrigin covers inbox, local, and lookup guards', async () => {
+    expect(await shouldMirrorApprovalToOrigin({ platformId: 'inbox', threadId: 'main' }, 'q', 'inbox:x', true)).toBe(
+      false,
+    );
+    expect(await shouldMirrorApprovalToOrigin({ platformId: 'dm:sarah', threadId: 'main' }, 'q', 'inbox', false)).toBe(
+      true,
+    );
 
-    hasTableMock.mockReturnValueOnce(false);
+    hasTableMock.mockResolvedValueOnce(false);
     expect(
-      shouldMirrorApprovalToOrigin(
+      await shouldMirrorApprovalToOrigin(
         { platformId: `dm:sarah:${encodeUserSuffix('web:basic:alice')}`, threadId: 'main' },
         'q',
         'inbox:x',
@@ -5513,10 +5517,10 @@ describe('web channel adapter', () => {
       ),
     ).toBe(false);
 
-    getPendingApprovalMock.mockReturnValueOnce(undefined);
+    getPendingApprovalMock.mockResolvedValueOnce(undefined);
     // Default isOwner mock is true — null approver still mirrors into an owned room.
     expect(
-      shouldMirrorApprovalToOrigin(
+      await shouldMirrorApprovalToOrigin(
         { platformId: `dm:sarah:${encodeUserSuffix('web:basic:alice')}`, threadId: 'main' },
         'q',
         'inbox:x',
@@ -5524,11 +5528,11 @@ describe('web channel adapter', () => {
       ),
     ).toBe(true);
 
-    vi.mocked(isOwner).mockReturnValueOnce(false);
-    vi.mocked(isGlobalAdmin).mockReturnValueOnce(false);
+    vi.mocked(isOwner).mockResolvedValueOnce(false);
+    vi.mocked(isGlobalAdmin).mockResolvedValueOnce(false);
     getPendingApprovalMock.mockReturnValueOnce({ approval_id: 'q' } as never);
     expect(
-      shouldMirrorApprovalToOrigin(
+      await shouldMirrorApprovalToOrigin(
         { platformId: `dm:sarah:${encodeUserSuffix('web:basic:alice')}`, threadId: 'main' },
         'q',
         'inbox:x',
@@ -5539,13 +5543,15 @@ describe('web channel adapter', () => {
     getPendingApprovalMock.mockReturnValueOnce({
       approver_user_id: 'web:basic:alice',
     } as never);
-    expect(shouldMirrorApprovalToOrigin({ platformId: 'lobby', threadId: 'main' }, 'q', 'inbox:x', true)).toBe(false);
+    expect(await shouldMirrorApprovalToOrigin({ platformId: 'lobby', threadId: 'main' }, 'q', 'inbox:x', true)).toBe(
+      false,
+    );
 
     getPendingApprovalMock.mockImplementationOnce(() => {
       throw new Error('mirror lookup failed');
     });
     expect(
-      shouldMirrorApprovalToOrigin(
+      await shouldMirrorApprovalToOrigin(
         { platformId: `dm:sarah:${encodeUserSuffix('web:basic:alice')}`, threadId: 'main' },
         'q',
         'inbox:x',
@@ -5554,19 +5560,19 @@ describe('web channel adapter', () => {
     ).toBe(false);
   });
 
-  it('isAuthorizedApprovalActor allows when pending_approvals table is missing', () => {
-    hasTableMock.mockReturnValueOnce(false);
-    expect(isAuthorizedApprovalActor('web:anyone', 'q')).toBe(true);
+  it('isAuthorizedApprovalActor allows when pending_approvals table is missing', async () => {
+    hasTableMock.mockResolvedValueOnce(false);
+    expect(await isAuthorizedApprovalActor('web:anyone', 'q')).toBe(true);
   });
 
-  it('isAuthorizedApprovalActor fails closed when lookup throws', () => {
+  it('isAuthorizedApprovalActor fails closed when lookup throws', async () => {
     getPendingApprovalMock.mockImplementation(() => {
       throw new Error('db down');
     });
-    expect(isAuthorizedApprovalActor('web:local', 'q')).toBe(false);
+    expect(await isAuthorizedApprovalActor('web:local', 'q')).toBe(false);
   });
 
-  it('isAuthorizedApprovalActor uses owner check when agent group is unset', () => {
+  it('isAuthorizedApprovalActor uses owner check when agent group is unset', async () => {
     const isOwnerMock = vi.mocked(isOwner);
     const isGlobalAdminMock = vi.mocked(isGlobalAdmin);
     getPendingApprovalMock.mockReturnValue({
@@ -5575,9 +5581,9 @@ describe('web channel adapter', () => {
       session_id: null,
       approver_user_id: null,
     } as never);
-    isOwnerMock.mockReturnValueOnce(false);
-    isGlobalAdminMock.mockReturnValueOnce(true);
-    expect(isAuthorizedApprovalActor('web:github:1', 'a3')).toBe(true);
+    isOwnerMock.mockResolvedValueOnce(false);
+    isGlobalAdminMock.mockResolvedValueOnce(true);
+    expect(await isAuthorizedApprovalActor('web:github:1', 'a3')).toBe(true);
   });
 
   it('skips public mirror when approval lookup throws', async () => {
