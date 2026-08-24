@@ -1627,7 +1627,7 @@ export function createWebAdapter(opts: WebAdapterOptions): ChannelAdapter {
     json(res, 200, { id: threadId, title });
   }
 
-  function handleDeleteThread(platformId: string, threadId: string, res: http.ServerResponse): void {
+  async function handleDeleteThread(platformId: string, threadId: string, res: http.ServerResponse): Promise<void> {
     if (threadId === MAIN_THREAD) {
       json(res, 400, { error: 'cannot delete main thread' });
       return;
@@ -1636,7 +1636,7 @@ export function createWebAdapter(opts: WebAdapterOptions): ChannelAdapter {
     try {
       const mg = getMessagingGroupByPlatform(CHANNEL_TYPE, platformId);
       if (mg) {
-        cleanupAgentSessionsForThread(mg.id, threadId);
+        await cleanupAgentSessionsForThread(mg.id, threadId);
       }
     } catch (err) {
       log.error('Web thread session cleanup failed', { err, platformId, threadId });
