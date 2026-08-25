@@ -147,24 +147,26 @@ describe('final-output blocks in a task run', () => {
     expect(getUndeliveredMessages()).toHaveLength(1);
   });
 
-  it('does not re-send a <message to> block echoing a same-turn send_message tool call', () => {
-    const { sent, taskBlocks } = dispatchResultText(
-      '<message to="family">hi</message>',
-      { ...taskRouting, taskRun: false },
-      new Set(['family']),
-    );
+  it('does not re-send a <message to> block echoing a same-turn send_message tool call', async () => {
+    const { sent, taskBlocks } = await dispatchResultText('<message to="family">hi</message>', {
+      ...taskRouting,
+      taskRun: false,
+    }, {
+      toolSentDestinations: new Set(['family']),
+    });
 
     expect(sent).toBe(1);
     expect(taskBlocks).toEqual([]);
     expect(getUndeliveredMessages()).toHaveLength(0);
   });
 
-  it('still delivers a <message to> block for a destination the tool call did not target', () => {
-    const { sent } = dispatchResultText(
-      '<message to="family">hi</message>',
-      { ...taskRouting, taskRun: false },
-      new Set(['someone-else']),
-    );
+  it('still delivers a <message to> block for a destination the tool call did not target', async () => {
+    const { sent } = await dispatchResultText('<message to="family">hi</message>', {
+      ...taskRouting,
+      taskRun: false,
+    }, {
+      toolSentDestinations: new Set(['someone-else']),
+    });
 
     expect(sent).toBe(1);
     expect(getUndeliveredMessages()).toHaveLength(1);

@@ -131,9 +131,7 @@ const TOOL_SENT_DESTINATIONS_KEY = 'tool_sent_destinations';
 const TOOL_SENT_DESTINATIONS_MAX_AGE_MS = 30 * 60 * 1000;
 
 export function markToolSentDestination(destination: string): void {
-  const row = getOutboundDb()
-    .prepare('SELECT value FROM session_state WHERE key = ?')
-    .get(TOOL_SENT_DESTINATIONS_KEY) as { value: string } | undefined;
+  const row = getAgentMailbox().operations.getState(TOOL_SENT_DESTINATIONS_KEY);
   const existing: string[] = row ? JSON.parse(row.value) : [];
   const set = new Set(existing);
   set.add(destination);
@@ -142,12 +140,10 @@ export function markToolSentDestination(destination: string): void {
 
 /** Read and clear the set of destinations sent to via tool this turn. */
 export function consumeToolSentDestinations(): Set<string> {
-  const row = getOutboundDb()
-    .prepare('SELECT value, updated_at FROM session_state WHERE key = ?')
-    .get(TOOL_SENT_DESTINATIONS_KEY) as { value: string; updated_at: string } | undefined;
+  const row = getAgentMailbox().operations.getState(TOOL_SENT_DESTINATIONS_KEY);
   if (!row) return new Set();
   deleteValue(TOOL_SENT_DESTINATIONS_KEY);
-  const age = Date.now() - new Date(row.updated_at).getTime();
+  const age = Date.now() - new Date(row.updatedAt).getTime();
   if (!Number.isFinite(age) || age > TOOL_SENT_DESTINATIONS_MAX_AGE_MS) return new Set();
   return new Set(JSON.parse(row.value) as string[]);
 }
