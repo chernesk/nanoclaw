@@ -23,3 +23,7 @@ Use good judgement on whether it's appropriate to check in with the user about t
 `--process-after` accepts UTC timestamps or naive local timestamps interpreted in the instance timezone (shown in the `<context timezone="..."/>` header).
 
 Run `ncl tasks create --help` for schedules, options, and pre-task gate scripts (checks that run before you wake).
+
+### Not the built-in cloud schedule tool
+
+If your model exposes a built-in cloud scheduling / routine / "RemoteTrigger" tool (separate from `ncl tasks`), do not use it here — it requires a Remote Control link to a claude.ai account, which this agent does not have and will not be given. Attempting it fails with an organization/account-link error, not a real outage. `ncl tasks` is this project's own scheduler, runs entirely through NanoClaw's host, and is always the right tool for seeing, changing, or firing a scheduled job from inside a session.
