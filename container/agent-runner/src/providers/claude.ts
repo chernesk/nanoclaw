@@ -72,8 +72,12 @@ export function classifyRateLimitEvent(
 // don't fit our async message-passing model (they're designed for Claude
 // Code's interactive UI and would hang here).
 //
-// - CronCreate / CronDelete / CronList / ScheduleWakeup: we have durable
-//   scheduling via `ncl tasks`.
+// - CronCreate / CronDelete / CronList / ScheduleWakeup / RemoteTrigger: we
+//   have durable scheduling via `ncl tasks`. RemoteTrigger backs the
+//   built-in `/schedule` skill's cloud routines specifically and requires a
+//   Remote Control account link container agents don't have — the prose
+//   warning in scheduling.instructions.md alone wasn't reliably steering
+//   the model away from it, so it's hard-blocked here too.
 // - AskUserQuestion: SDK returns a placeholder instead of blocking on a
 //   real answer — we have mcp__nanoclaw__ask_user_question that persists
 //   the question and blocks on the real reply.
@@ -94,6 +98,7 @@ export const SDK_DISALLOWED_TOOLS = [
   'CronDelete',
   'CronList',
   'ScheduleWakeup',
+  'RemoteTrigger',
   'AskUserQuestion',
   'SendMessage',
   'EnterPlanMode',
@@ -234,29 +239,45 @@ function formatTranscriptMarkdown(messages: ParsedMessage[], title?: string | nu
 /**
  * PreToolUse hook: record the current tool + its declared timeout so the host
  * sweep can widen its stuck tolerance while Bash is running a long-declared
- * script. Defense-in-depth: if SDK_DISALLOWED_TOOLS slips through somehow,
- * block the call here instead of letting the agent hang.
+ * script.
+ *
+ * Defense-in-depth, allowlist-based rather than denylist-based: the SDK has
+ * repeatedly shipped new builtin tools (CronCreate, RemoteTrigger, ...) that
+ * bypass the `allowedTools`/`disallowedTools` query options entirely, and
+ * every one of them was only caught after an agent tried it in production
+ * and hit a confusing account-link error. Checking against TOOL_ALLOWLIST
+ * (already the source of truth for what's supposed to be callable) instead
+ * of re-checking SDK_DISALLOWED_TOOLS means a tool the SDK newly exposes is
+ * blocked by default the moment it appears, without anyone having to notice
+ * and name it first. See also claude.sdk-tools.test.ts, which fails the
+ * build when the SDK ships a builtin we haven't classified yet.
  */
-const preToolUseHook: HookCallback = async (input) => {
-  const i = input as { tool_name?: string; tool_input?: Record<string, unknown> };
-  const toolName = i.tool_name ?? '';
-  if (SDK_DISALLOWED_TOOLS.includes(toolName)) {
-    return {
-      decision: 'block',
-      stopReason: `Tool '${toolName}' is not available in this environment — use the nanoclaw equivalent.`,
-    } as unknown as ReturnType<HookCallback>;
-  }
-  // Bash exposes its timeout via the tool_input.timeout field (ms). Any other
-  // tool: no declared timeout.
-  const declaredTimeoutMs =
-    toolName === 'Bash' && typeof i.tool_input?.timeout === 'number' ? (i.tool_input.timeout as number) : null;
-  try {
-    setContainerToolInFlight(toolName, declaredTimeoutMs);
-  } catch (err) {
-    log(`PreToolUse: failed to record container_state: ${err instanceof Error ? err.message : String(err)}`);
-  }
-  return { continue: true };
-};
+function createPreToolUseHook(mcpServers: Record<string, McpServerConfig>): HookCallback {
+  const mcpPatterns = Object.keys(mcpServers).map(
+    (name) => new RegExp(`^mcp__${name.replace(/[^a-zA-Z0-9_-]/g, '_')}__`),
+  );
+  return async (input) => {
+    const i = input as { tool_name?: string; tool_input?: Record<string, unknown> };
+    const toolName = i.tool_name ?? '';
+    const isAllowed = TOOL_ALLOWLIST.includes(toolName) || mcpPatterns.some((re) => re.test(toolName));
+    if (!isAllowed) {
+      return {
+        decision: 'block',
+        stopReason: `Tool '${toolName}' is not available in this environment — use the nanoclaw equivalent.`,
+      } as unknown as ReturnType<HookCallback>;
+    }
+    // Bash exposes its timeout via the tool_input.timeout field (ms). Any other
+    // tool: no declared timeout.
+    const declaredTimeoutMs =
+      toolName === 'Bash' && typeof i.tool_input?.timeout === 'number' ? (i.tool_input.timeout as number) : null;
+    try {
+      setContainerToolInFlight(toolName, declaredTimeoutMs);
+    } catch (err) {
+      log(`PreToolUse: failed to record container_state: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    return { continue: true };
+  };
+}
 
 /** Clear in-flight tool on PostToolUse / PostToolUseFailure. */
 const postToolUseHook: HookCallback = async () => {
@@ -580,7 +601,7 @@ export class ClaudeProvider implements AgentProvider {
         settingSources: ['project', 'user', 'local'],
         mcpServers: this.mcpServers,
         hooks: {
-          PreToolUse: [{ hooks: [preToolUseHook] }],
+          PreToolUse: [{ hooks: [createPreToolUseHook(this.mcpServers)] }],
           PostToolUse: [{ hooks: [postToolUseHook] }],
           PostToolUseFailure: [{ hooks: [postToolUseHook] }],
           PreCompact: [{ hooks: [createPreCompactHook(this.assistantName)] }],
