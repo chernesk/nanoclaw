@@ -77,7 +77,25 @@ if [ -d "$HOME/.onecli" ]; then
   cp "$HOME/.onecli/.env" "$CONFIG_TMP/onecli/onecli.env" 2>/dev/null || true
   cp "$HOME/.onecli/config.json" "$CONFIG_TMP/onecli/" 2>/dev/null || true
 fi
-tar -czf "$CONFIG_DIR/config-$TS.tar.gz" -C "$CONFIG_TMP" .
+# The vault's secret-encryption key lives only in the onecli container's data
+# volume. A pg_dump without it cannot be decrypted, so it is part of the backup.
+if docker ps --format '{{.Names}}' | grep -qx 'onecli'; then
+  mkdir -p "$CONFIG_TMP/onecli"
+  if docker exec onecli cat /app/data/secret-encryption-key > "$CONFIG_TMP/onecli/secret-encryption-key" 2>/dev/null \
+    && [ -s "$CONFIG_TMP/onecli/secret-encryption-key" ]; then
+    log "OneCLI encryption key included"
+  else
+    log "ERROR: could not read OneCLI encryption key"
+    rm -f "$CONFIG_TMP/onecli/secret-encryption-key"
+    fail=1
+  fi
+else
+  log "ERROR: onecli container not running — encryption key not backed up"
+  fail=1
+fi
+
+# The archive now holds credentials; keep it owner-only.
+(umask 077; tar -czf "$CONFIG_DIR/config-$TS.tar.gz" -C "$CONFIG_TMP" .)
 log "Config backup OK"
 
 # ── Retention: keep last KEEP_COUNT per category ──
