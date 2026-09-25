@@ -614,11 +614,29 @@ export function createSignalAdapter(config: {
     const audioAttachment = dataMessage.attachments?.find((a) => a.contentType?.startsWith('audio/') && a.id);
     const imageAttachments = dataMessage.attachments?.filter((a) => a.contentType?.startsWith('image/') && a.id) ?? [];
     const pdfAttachments = dataMessage.attachments?.filter((a) => a.contentType === 'application/pdf' && a.id) ?? [];
+    // Anything else with an id — docs, archives, video, etc. — passed through
+    // generically so the agent receives whatever file the operator sends,
+    // not just images/PDFs/audio.
+    const otherAttachments =
+      dataMessage.attachments?.filter(
+        (a) =>
+          a.id &&
+          !a.contentType?.startsWith('audio/') &&
+          !a.contentType?.startsWith('image/') &&
+          a.contentType !== 'application/pdf',
+      ) ?? [];
     const hasVoice = !text && !!audioAttachment;
 
-    if (!text && !hasVoice && imageAttachments.length === 0 && pdfAttachments.length === 0) return;
+    if (
+      !text &&
+      !hasVoice &&
+      imageAttachments.length === 0 &&
+      pdfAttachments.length === 0 &&
+      otherAttachments.length === 0
+    )
+      return;
 
-    const sender = (envelope.sourceNumber ?? envelope.sourceUuid ?? envelope.source ?? '').trim();
+    const sender = (envelope.sourceUuid ?? envelope.sourceNumber ?? envelope.source ?? '').trim();
     if (!sender) return;
 
     const senderName = (envelope.sourceName?.trim() || sender).trim();
@@ -671,13 +689,13 @@ export function createSignalAdapter(config: {
       }
     }
 
-    // Image and PDF attachments — read each file and inline as base64 in
-    // the structured `attachments` array. The host's
+    // Image, PDF, and generic file attachments — read each file and inline
+    // as base64 in the structured `attachments` array. The host's
     // session-manager.extractAttachmentFiles writes the base64 to
     // <sessionDir>/inbox/<msgId>/<filename> (which is /workspace/inbox/...
     // inside the container) and rewrites the entry as `localPath`. The
-    // container formatter then renders `[image|document: <name> — saved
-    // to /workspace/inbox/.../...]` so the agent can Read it.
+    // container formatter then renders `[image|document|file: <name> —
+    // saved to /workspace/inbox/.../...]` so the agent can Read it.
     //
     // An earlier approach pushed `{ path: <host-path>, ... }` instead, but the
     // signal-cli attachments directory is not mounted into the container,
@@ -691,7 +709,7 @@ export function createSignalAdapter(config: {
     }> = [];
     const inlineAttachment = (
       att: { id?: string; contentType?: string; filename?: string },
-      kind: 'image' | 'document',
+      kind: 'image' | 'document' | 'file',
       defaultContentType: string,
     ) => {
       const attachPath = join(config.signalDataDir, 'attachments', att.id!);
@@ -719,6 +737,7 @@ export function createSignalAdapter(config: {
     };
     for (const img of imageAttachments) inlineAttachment(img, 'image', 'image/jpeg');
     for (const pdf of pdfAttachments) inlineAttachment(pdf, 'document', 'application/pdf');
+    for (const file of otherAttachments) inlineAttachment(file, 'file', 'application/octet-stream');
 
     const msg: InboundMessage = {
       id: String(dataMessage.timestamp ?? Date.now()),
