@@ -36,6 +36,7 @@ import { getAgentGroup } from './db/agent-groups.js';
 import { log } from './log.js';
 import { heartbeatPath, withExistingMailboxSession } from './session-manager.js';
 import { getContainerStartedAtMs, isContainerRunning, killContainer, wakeContainer } from './container-runner.js';
+import { mayRetryWake } from './wake-backoff.js';
 import type { Session } from './types.js';
 import type { ContainerState, InboundMailbox, OutboundMailbox } from './mailbox/index.js';
 
@@ -189,8 +190,12 @@ async function sweepSession(session: Session): Promise<void> {
     // Waking refreshes routing through the mailbox. Keep it outside the
     // session transaction so serialized implementations do not re-enter
     // themselves while the sweep still owns the session.
-    log.info('Waking container for due messages', { sessionId: session.id, count: dueCount });
-    await wakeContainer(session);
+    // Sessions backing off (or parked) after repeated failed spawns stay quiet:
+    // wakeContainer skips them, and there is nothing new to log each minute.
+    if (mayRetryWake(session.id)) {
+      log.info('Waking container for due messages', { sessionId: session.id, count: dueCount });
+    }
+    await wakeContainer(session, { automatic: true });
 
     await withExistingMailboxSession(agentGroup.id, session.id, async (mailbox) => {
       await maintainSessionMailbox(mailbox, session, agentGroup.id, true);

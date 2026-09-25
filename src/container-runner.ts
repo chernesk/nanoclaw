@@ -43,6 +43,7 @@ import { initGroupFilesystem } from './group-init.js';
 import { getAgentMailbox } from './mailbox/index.js';
 import { stopTypingRefresh } from './modules/typing/index.js';
 import { log } from './log.js';
+import { clearWakeFailure, mayRetryWake, recordWakeFailure } from './wake-backoff.js';
 import { validateAdditionalMounts } from './modules/mount-security/index.js';
 // Provider host-side config barrel — each provider that needs host-side
 // container setup self-registers on import.
@@ -133,8 +134,14 @@ export function getContainerStartedAtMs(sessionId: string): number | undefined {
  * transient spawn failure (e.g. OneCLI gateway unreachable). Callers don't
  * need to wrap — the inbound row stays pending and host-sweep retries on its
  * next tick.
+ *
+ * `automatic` marks a background retry (host-sweep). Those back off
+ * exponentially and are parked after repeated failures (see wake-backoff.ts),
+ * so an unfixable failure cannot spawn-loop forever. Any other caller — an
+ * inbound message, an approval, an operator restart — is an explicit wake:
+ * it clears the failure count and always gets a fresh attempt.
  */
-export function wakeContainer(session: Session): Promise<boolean> {
+export function wakeContainer(session: Session, opts: { automatic?: boolean } = {}): Promise<boolean> {
   if (activeContainers.has(session.id)) {
     log.debug('Container already running', { sessionId: session.id });
     return Promise.resolve(true);
@@ -144,10 +151,36 @@ export function wakeContainer(session: Session): Promise<boolean> {
     log.debug('Container wake already in-flight — joining existing promise', { sessionId: session.id });
     return existing;
   }
+  if (opts.automatic) {
+    if (!mayRetryWake(session.id)) {
+      log.debug('Skipping automatic wake — backing off or parked after repeated failures', { sessionId: session.id });
+      return Promise.resolve(false);
+    }
+  } else {
+    clearWakeFailure(session.id);
+  }
   const promise = spawnContainer(session)
-    .then(() => true)
+    .then(() => {
+      clearWakeFailure(session.id);
+      return true;
+    })
     .catch((err) => {
-      log.warn('wakeContainer failed — host-sweep will retry', { sessionId: session.id, err });
+      const retryable = (err as { retryable?: boolean } | null)?.retryable !== false;
+      const outcome = recordWakeFailure(session.id, { retryable });
+      if (outcome.parked) {
+        log.error(
+          'wakeContainer gave up — no more automatic retries for this session. Its messages stay pending; fix the cause, ' +
+            'then send a new message, run `ncl groups restart`, or restart the host to try again',
+          { sessionId: session.id, failures: outcome.failures, err },
+        );
+      } else {
+        log.warn('wakeContainer failed — host-sweep will retry with backoff', {
+          sessionId: session.id,
+          failures: outcome.failures,
+          nextRetryInMs: outcome.nextRetryInMs,
+          err,
+        });
+      }
       return false;
     })
     .finally(() => {

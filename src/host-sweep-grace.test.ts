@@ -175,6 +175,9 @@ describe('host sweep justWoke grace period', () => {
     // still in outbound.db, but the grace period must skip the SLA check.
     await runSweepTick();
     expect(wakeContainer).toHaveBeenCalledTimes(1);
+    // The sweep's wakes are background retries: they must be marked automatic so
+    // wakeContainer backs them off and eventually parks a session that keeps failing.
+    expect(wakeContainer).toHaveBeenCalledWith(expect.anything(), { automatic: true });
     expect(killContainer).not.toHaveBeenCalled();
 
     // Tick 2: container is running (no fresh wake → no grace), the claim is
