@@ -197,7 +197,7 @@ function formatChatMessages(messages: MessageInRow[]): string {
 function formatSingleChat(msg: MessageInRow): string {
   if (isSessionEcho(msg)) return formatEchoMessage(msg);
   const content = parseContent(msg.content);
-  const sender = content.sender || content.author?.fullName || content.author?.userName || 'Unknown';
+  const sender = resolvedSenderName(content) || 'Unknown';
   const time = formatLocalTime(msg.timestamp, TIMEZONE);
   const text = content.text || '';
   const idAttr = msg.seq != null ? ` id="${msg.seq}"` : '';
@@ -221,7 +221,7 @@ function formatSingleChat(msg: MessageInRow): string {
 function formatEchoMessage(msg: MessageInRow): string {
   const content = parseContent(msg.content);
   const label = content.echo?.label || 'another conversation';
-  const sender = content.sender || 'Unknown';
+  const sender = resolvedSenderName(content) || 'Unknown';
   const time = formatLocalStamp(new Date(msg.timestamp), TIMEZONE);
   // Timeline rows are the conversation's own preceding history — FIRST-CLASS
   // context this thread continues from (the agent's own posts render as
@@ -237,17 +237,37 @@ function formatEchoMessage(msg: MessageInRow): string {
 }
 
 /**
- * Build a ` from="destination_name"` attribute string from a message's routing
- * fields. Shared by all formatters so the agent always knows where a message
+ * Resolve the human-readable name for whoever sent a message, preferring the
+ * channel-reported display name over a raw platform id (e.g. Signal serializes
+ * `sender` as the phone number and `senderName` as the profile name).
+ */
+function resolvedSenderName(content: { senderName?: string; sender?: string; author?: { fullName?: string; userName?: string } }): string | undefined {
+  return content.senderName || content.sender || content.author?.fullName || content.author?.userName || undefined;
+}
+
+/**
+ * Build a ` from="..."` attribute string from a message's routing fields.
+ * Shared by all formatters so the agent always knows where a message
  * originated — critical for explicit addressing.
+ *
+ * `from` names a configured *destination* (something the agent can reply
+ * to by name) — it says nothing about whether the sender is trusted, so it
+ * must never render as "unknown" merely because the sender isn't wired as a
+ * destination. When routing info is present but unmatched, a resolved
+ * sender name (already shown via `sender=` on the same tag) falls back into
+ * `from` too, so the two attributes never contradict each other; with no
+ * reported sender either, it renders `unknown:channel:platform_id`. A
+ * message with no routing info at all (no channel_type/platform_id — e.g.
+ * an internally generated message) has no channel origin to attribute, so
+ * `from` is omitted even if a sender name is present in content.
  */
 function originAttr(msg: MessageInRow): string {
   const fromDest = findByRouting(msg.channel_type, msg.platform_id);
   if (fromDest) return ` from="${escapeXml(fromDest.name)}"`;
-  if (msg.channel_type || msg.platform_id) {
-    return ` from="unknown:${escapeXml(msg.channel_type || '')}:${escapeXml(msg.platform_id || '')}"`;
-  }
-  return '';
+  if (!msg.channel_type && !msg.platform_id) return '';
+  const name = resolvedSenderName(parseContent(msg.content));
+  if (name) return ` from="${escapeXml(name)}"`;
+  return ` from="unknown:${escapeXml(msg.channel_type || '')}:${escapeXml(msg.platform_id || '')}"`;
 }
 
 function formatTaskMessage(msg: MessageInRow): string {

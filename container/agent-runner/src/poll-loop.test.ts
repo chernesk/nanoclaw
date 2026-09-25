@@ -236,8 +236,17 @@ describe('origin metadata (from= attribute)', () => {
     expect(prompt).toContain('from="discord-main"');
   });
 
-  it('chat message falls back to raw routing when no destination matches', () => {
+  it('chat message falls back to the reported sender name when no destination matches', () => {
     insertWithRouting('m1', 'chat', { sender: 'Alice', text: 'hi' }, 'telegram', 'chat-999');
+    const prompt = formatMessages(getPendingMessages());
+    // A resolved sender name must win over the routing id — `from` and `sender`
+    // must never contradict each other (see formatter.ts `originAttr`).
+    expect(prompt).toContain('from="Alice"');
+    expect(prompt).not.toContain('unknown:');
+  });
+
+  it('chat message falls back to raw routing when neither destination nor sender name is known', () => {
+    insertWithRouting('m1', 'chat', { text: 'hi' }, 'telegram', 'chat-999');
     const prompt = formatMessages(getPendingMessages());
     expect(prompt).toContain('from="unknown:telegram:chat-999"');
   });
